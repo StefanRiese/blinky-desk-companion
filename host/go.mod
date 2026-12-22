@@ -1,6 +1,6 @@
 module github.com/StefanRiese/blinky-desk-companion/host
 
-go 1.27.0
+go 1.27.5
 
 require (
 	fyne.io/systray v1.12.2

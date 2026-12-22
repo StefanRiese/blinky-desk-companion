@@ -20,7 +20,7 @@ Consequences:
 
 ## Status (2026-10-30)
 First implementation in this folder, see [README.md](README.md). Needs Go 1.27 (the module
-says `go 1.27.0`), cross-compiles without cgo for Windows, macOS and Linux. CI
+says `go 1.27.5`), cross-compiles without cgo for Windows, macOS and Linux. CI
 ([`.github/workflows/host.yml`](../.github/workflows/host.yml)) runs gofmt, vet and
 `go test -race` on Linux, Windows and macOS, then builds all 7 OS/arch binaries.
 
