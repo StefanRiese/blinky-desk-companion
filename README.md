@@ -246,3 +246,9 @@ The files aren't signed by Apple yet: allow the first start under *System Settin
 - [host/README.md](host/README.md): `buddy-link` config, flags, control API, code layout
 - [firmware/README.md](firmware/README.md): firmware layout, simulator, flashing
 - [protocol/PROTOCOL.md](protocol/PROTOCOL.md): message reference
+
+## License
+
+[MIT](LICENSE). The generated fonts in `firmware/components/ui/fonts/` come from
+[Inter](https://github.com/rsms/inter) (SIL Open Font License 1.1) and
+[Material Icons](https://github.com/google/material-design-icons) (Apache License 2.0).
