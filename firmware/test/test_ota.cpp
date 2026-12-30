@@ -107,6 +107,25 @@ TEST_CASE("OtaReceiver: begin, blocks in order, end with the right SHA-256")
     CHECK_FALSE(f.ota.active());
 }
 
+TEST_CASE("OtaReceiver: the last block sent again is acked and not written twice")
+{
+    Fake f;
+    const std::string first(1024, 'a'), second = "end";
+    const auto block = [&](int id, int seq, const std::string &data) {
+        return f.in(R"({"t":"ota","id":)" + std::to_string(id) + R"(,"seq":)" + std::to_string(seq) + R"(,"data":")" +
+                    b64(data) + R"("})");
+    };
+    f.in(R"({"t":"ota","id":1,"begin":{"size":1027,"sha256":")" + sha_hex(first + second) + R"("}})");
+    CHECK(block(2, -1, first).find("expected block 0") != std::string::npos); // nothing to repeat yet
+    CHECK(block(3, 0, first) == R"({"t":"ack","id":3})");
+    CHECK(block(4, 0, first) == R"({"t":"ack","id":4})");
+    CHECK(block(5, 1, second) == R"({"t":"ack","id":5})");
+    CHECK(block(6, 0, first).find("expected block 2") != std::string::npos); // older ones are refused
+    CHECK(block(7, 1, second) == R"({"t":"ack","id":7})");
+    CHECK(f.in(R"({"t":"ota","id":8,"end":true})") == R"({"t":"ack","id":8})");
+    CHECK(f.written == first + second);
+}
+
 TEST_CASE("OtaReceiver: a damaged image is refused")
 {
     Fake f;

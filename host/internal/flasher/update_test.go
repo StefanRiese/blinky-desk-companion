@@ -21,6 +21,22 @@ type otaDevice struct {
 	next    int
 	failAt  int
 	aborted bool
+
+	loseBlock map[int]int // seq → how many times the block is lost on its way in
+	loseAck   map[int]int // seq → how many times its ack is lost
+	old       bool        // firmware up to 0.3.1: refuses a block it already has
+}
+
+// errLost is what a request returns when no reply came in time (without the wait).
+var errLost = fmt.Errorf("no reply from device: %w", context.DeadlineExceeded)
+
+// lose reports whether to lose this message, and counts it.
+func lose(m map[int]int, seq int) bool {
+	if m[seq] == 0 {
+		return false
+	}
+	m[seq]--
+	return true
 }
 
 func (d *otaDevice) ID() string       { return "desk" }
@@ -31,12 +47,25 @@ func (d *otaDevice) Request(_ context.Context, m map[string]any) (map[string]any
 	case m["begin"] != nil:
 		d.sha = m["begin"].(map[string]any)["sha256"].(string)
 	case m["data"] != nil:
-		if m["seq"].(int) != d.next || d.next == d.failAt {
+		seq := m["seq"].(int)
+		if lose(d.loseBlock, seq) {
+			return nil, errLost
+		}
+		if seq == d.failAt {
 			return map[string]any{"t": "err", "msg": "bad block"}, nil
+		}
+		if !d.old && d.next > 0 && seq == d.next-1 {
+			break // already stored: only ack it
+		}
+		if seq != d.next {
+			return map[string]any{"t": "err", "msg": fmt.Sprintf("expected block %d", d.next)}, nil
 		}
 		b, _ := base64.StdEncoding.DecodeString(m["data"].(string))
 		d.got = append(d.got, b...)
 		d.next++
+		if lose(d.loseAck, seq) {
+			return nil, errLost
+		}
 	case m["end"] == true:
 		sum := sha256.Sum256(d.got)
 		if hex.EncodeToString(sum[:]) != d.sha {
@@ -77,6 +106,23 @@ func TestSend(t *testing.T) {
 	dev = &otaDevice{failAt: 3}
 	if err := run(dev); err == nil || !dev.aborted {
 		t.Fatalf("a refused block must stop the update and abort it: %v", err)
+	}
+
+	// A lost block or ack is sent again, also to firmware that refuses a repeated block.
+	for _, old := range []bool{false, true} {
+		dev = &otaDevice{failAt: -1, old: old, loseBlock: map[int]int{2: 2}, loseAck: map[int]int{0: 1, 7: 1}}
+		if err := run(dev); err != nil || !bytes.Equal(dev.got, img) || dev.aborted {
+			t.Fatalf("send with losses (old firmware %v): %v (%d bytes arrived)", old, err, len(dev.got))
+		}
+	}
+	dev = &otaDevice{failAt: -1, loseBlock: map[int]int{4: blockTries}}
+	if err := run(dev); !errors.Is(err, context.DeadlineExceeded) || !dev.aborted {
+		t.Fatalf("a block that never arrives must stop the update and abort it: %v", err)
+	}
+	// "expected block" to a first try is a real error.
+	dev = &otaDevice{failAt: -1, old: true, next: 1}
+	if err := run(dev); err == nil || !dev.aborted {
+		t.Fatalf("a device that is out of step must stop the update: %v", err)
 	}
 }
 

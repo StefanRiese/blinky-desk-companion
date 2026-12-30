@@ -58,6 +58,9 @@ func (d *Device) handleOTA(e protocol.Envelope, reply func(any)) {
 	case m.Data != "":
 		b, err := base64.StdEncoding.DecodeString(m.Data)
 		switch {
+		case m.Seq != nil && o.nextSeq > 0 && *m.Seq == o.nextSeq-1:
+			d.mu.Unlock()
+			ok() // sent again because our ack was lost; it's already stored
 		case m.Seq == nil || *m.Seq != o.nextSeq:
 			d.mu.Unlock()
 			fail(fmt.Sprintf("expected block %d", o.nextSeq))

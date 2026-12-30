@@ -135,7 +135,10 @@ it. The device sends it after the hello and whenever it changes; `""` means it h
 `ota` updates the firmware over the link (USB or TCP): the app image alone
 (`blinky-app-<board>.bin`), not the full flash image. `begin` gives its size and SHA-256;
 the device prepares the other app partition and acks. Then numbered `data` blocks of up
-to 1024 bytes (Base64), each acked before the next; a block out of order is an `err`. `end`
+to 1024 bytes (Base64), each acked before the next; a block out of order is an `err`. If no reply comes within
+10 s, the host sends the same block again, up to 3 times in all. The device acks the block it
+stored last again without writing it twice; firmware up to 0.3.1 answers `expected block N+1`
+instead, which the host then takes as the ack. `end`
 checks the size, the SHA-256 and the image, makes it the app to boot, acks, and restarts
 about half a second later. The new app marks itself valid after 30 s, before it says
 hello, so a hello with the new `fw` (about 30 s after the restart) means the update is kept. If the new app crashes,

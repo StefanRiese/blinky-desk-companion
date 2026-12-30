@@ -23,7 +23,7 @@
 - **Safer updates:** a new firmware is kept only after it has run for 30 s, so one that crashes
   at its first HTTPS fetch still goes back to the previous one. After an update the Blinky says
   hello to Buddy Link 30 s later than before.
- the Blinky shows its UI 1.7 s after power-on instead of 3.1 s on the
+- **Faster start:** the Blinky shows its UI 1.7 s after power-on instead of 3.1 s on the
   AMOLED-1.75.
 - **`ui.fps` logs the numbers too:** frame rate, CPU and render time every 5 s, readable with
   `buddy-ctl monitor`.
@@ -66,6 +66,15 @@
   and the ES7210's next I²C transfer failed in every start. The microphones then stayed off
   (no noise level, no startle) although the start reported success. Now a failed open is
   closed and tried again.
+
+### Buddy Link
+
+- **A lost message no longer ends an update:** Buddy Link sends a block again when no reply
+  comes, instead of failing with "no reply from device" (#29). This also works for a Blinky
+  that still has older firmware. Over USB, a full buffer on the Blinky no longer runs two
+  messages into one.
+- **Security updates:** built with Go 1.27.5 and golang.org/x/net 0.65.0, which fix known
+  vulnerabilities.
 
 ### Proxmox script
 

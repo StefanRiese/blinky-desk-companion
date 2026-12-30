@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/firmware"
@@ -81,7 +82,20 @@ func (u *Updater) Start(req UpdateRequest) (jobs.Job, error) {
 	})
 }
 
-// Send sends img to dev as "ota" messages and returns when the device has checked it.
+// blockTries is how often Send sends one block when no reply comes. The device cancels an
+// update after 30 s without a block, so more tries of blockTimeout would come too late.
+const (
+	blockTries   = 3
+	blockTimeout = 10 * time.Second
+)
+
+// refusedError is an "err" reply of the device to an "ota" message.
+type refusedError struct{ msg string }
+
+func (e refusedError) Error() string { return "the device refused the update: " + e.msg }
+
+// Send sends img to dev as "ota" messages and returns when the device has checked it. A
+// block without a reply is sent again: the block or its ack may have been lost on the way.
 func Send(ctx context.Context, dev hub.Device, img []byte, version string, r jobs.Report) error {
 	ask := func(msg map[string]any, timeout time.Duration) error {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -91,7 +105,7 @@ func Send(ctx context.Context, dev hub.Device, img []byte, version string, r job
 			return err
 		}
 		if reply["t"] == "err" {
-			return fmt.Errorf("the device refused the update: %v", reply["msg"])
+			return refusedError{fmt.Sprint(reply["msg"])}
 		}
 		return nil
 	}
@@ -100,10 +114,25 @@ func Send(ctx context.Context, dev hub.Device, img []byte, version string, r job
 	if err := ask(map[string]any{"t": "ota", "begin": begin}, 30*time.Second); err != nil {
 		return err
 	}
+	sendBlock := func(seq int, block []byte) error {
+		msg := map[string]any{"t": "ota", "seq": seq, "data": base64.StdEncoding.EncodeToString(block)}
+		for try := 1; ; try++ {
+			err := ask(msg, blockTimeout)
+			// Only the ack was lost: firmware up to 0.3.1 has the block and refuses it the
+			// second time, asking for the next one. Newer firmware acks it again.
+			var refused refusedError
+			if try > 1 && errors.As(err, &refused) && refused.msg == fmt.Sprintf("expected block %d", seq+1) {
+				return nil
+			}
+			if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || try == blockTries {
+				return err
+			}
+			slog.Warn("update: no reply to a block, sending it again", "dev", dev.ID(), "block", seq, "try", try+1)
+		}
+	}
 	for seq, off := 0, 0; off < len(img); seq, off = seq+1, off+protocol.OTABlock {
 		block := img[off:min(off+protocol.OTABlock, len(img))]
-		msg := map[string]any{"t": "ota", "seq": seq, "data": base64.StdEncoding.EncodeToString(block)}
-		if err := ask(msg, 10*time.Second); err != nil {
+		if err := sendBlock(seq, block); err != nil {
 			_ = dev.Send(protocol.OTA{T: "ota", Abort: true}) // best effort; the update failed anyway
 			return fmt.Errorf("block %d: %w", seq, err)
 		}

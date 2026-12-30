@@ -198,7 +198,11 @@ std::string OtaReceiver::handle(JsonVariantConst m)
         return err(id, "no update in progress");
     }
     if (m["data"].is<const char *>()) {
-        if ((m["seq"] | -1) != next_seq_) {
+        const int seq = m["seq"] | -1;
+        if (seq >= 0 && seq == next_seq_ - 1) {
+            return ack(id); // sent again because our ack was lost; it's already written
+        }
+        if (seq != next_seq_) {
             return err(id, "expected block " + std::to_string(next_seq_));
         }
         const auto data = base64_decode(m["data"].as<const char *>());

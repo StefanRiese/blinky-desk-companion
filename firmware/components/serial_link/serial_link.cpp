@@ -39,13 +39,15 @@ core::LogLines g_log_lines;           // guarded by g_log_mu
 TaskHandle_t g_log_owner = nullptr;   // the task whose line is unfinished
 TickType_t g_log_since = 0;           // when that task last added to it
 
-// write_raw writes bytes as one piece; nested writes (a log line from inside the USB
-// driver) are dropped. A computer can have the port open without reading it (no Buddy Link
-// running): then the TX buffer is full and every write would wait. After one write that
-// didn't get through, writes don't wait until one gets through again (guarded by g_tx).
+// write_raw writes bytes as one piece: the driver takes all of a write or nothing, so a full
+// TX buffer drops a whole line and never just its newline (the next line would be lost
+// too). Nested writes (a log line from inside the USB driver) are dropped. A computer can
+// have the port open without reading it (no Buddy Link running): then the TX buffer is full
+// and every write would wait. After one write that didn't get through, writes don't wait
+// until one gets through again (guarded by g_tx).
 bool g_tx_stuck = false;
 
-void write_raw(std::string_view a, std::string_view b = {})
+void write_raw(std::string_view bytes)
 {
     if (g_tx == nullptr || !usb_serial_jtag_is_connected()) {
         return;
@@ -54,14 +56,19 @@ void write_raw(std::string_view a, std::string_view b = {})
     if (g_tx_depth == 0) {
         g_tx_depth++;
         const TickType_t wait = g_tx_stuck ? 0 : kWriteWait;
-        bool all = usb_serial_jtag_write_bytes(a.data(), a.size(), wait) == static_cast<int>(a.size());
-        if (all && !b.empty()) {
-            all = usb_serial_jtag_write_bytes(b.data(), b.size(), wait) == static_cast<int>(b.size());
-        }
-        g_tx_stuck = !all;
+        g_tx_stuck = usb_serial_jtag_write_bytes(bytes.data(), bytes.size(), wait) != static_cast<int>(bytes.size());
         g_tx_depth--;
     }
     xSemaphoreGiveRecursive(g_tx);
+}
+
+// write_line writes a line and its newline.
+void write_line(std::string_view line)
+{
+    std::string s;
+    s.reserve(line.size() + 1);
+    s.append(line).push_back('\n');
+    write_raw(s);
 }
 
 // send_log_line sends one finished log line: as {"t":"log",...} while a host is connected,
@@ -69,12 +76,12 @@ void write_raw(std::string_view a, std::string_view b = {})
 void send_log_line(std::string_view line)
 {
     if (!g_json_logs) {
-        write_raw(line, "\n");
+        write_line(line);
         return;
     }
     const auto l = core::parse_log_line(line);
     if (l) {
-        write_raw(core::proto::log(l->level, l->tag, l->msg), "\n");
+        write_line(core::proto::log(l->level, l->tag, l->msg));
     }
 }
 
@@ -186,7 +193,7 @@ void start()
 
 void write(std::string_view line)
 {
-    write_raw(line, "\n");
+    write_line(line);
 }
 
 void write_bytes(std::string_view bytes)
