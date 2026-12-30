@@ -1,6 +1,30 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 – 2026-12-30
+
+The Blinky can now update itself over its own WiFi, and updates are safer: a firmware that
+crashes or hangs goes back to the previous one, and a lost message no longer ends an update
+through Buddy Link. The firmware is smaller, starts faster and draws the eyes with about a
+third of the CPU. After a crash, the web page at `blinky.local` shows what happened.
+
+### Downloads
+
+| File | What it is |
+|---|---|
+| `blinky-firmware-ws146.bin` | Firmware for the Waveshare ESP32-S3-Touch-LCD-1.46 (412×412 LCD), one image to flash at offset 0 |
+| `blinky-firmware-amoled175.bin` | Firmware for the Waveshare ESP32-S3-Touch-AMOLED-1.75 (466×466 AMOLED, speaker, two microphones, battery) |
+| `blinky-app-ws146.bin`, `blinky-app-amoled175.bin` | The app alone, for updates through Buddy Link or over WiFi |
+| `blinky-app-ws146.elf`, `blinky-app-amoled175.elf` | The app with its symbols, to turn a crash's addresses into source lines |
+| `buddy-link-windows-amd64.exe`, `buddy-link-windows-arm64.exe` | Buddy Link for Windows: tray icon, no console window |
+| `Buddy-Link-macos-universal.zip` | Buddy Link.app for macOS (Apple Silicon and Intel), menu bar only |
+| `buddy-link-linux-amd64`, `-arm64`, `-arm` | Buddy Link for Linux (also servers, Raspberry Pi, containers) |
+| `buddy-ctl-<os>-<arch>` | Command line for a running Buddy Link: notifications, moods, data, custom pages, device settings (also export and import), updates, flashing |
+| `SHA256SUMS` | Checksums |
+
+The [setup page](https://stefanriese.github.io/blinky-desk-companion/) flashes the firmware
+from Chrome or Edge (it asks for the board). A Blinky with v0.2.0 or later updates from
+Buddy Link's web UI ("Update to v0.4.0"), and keeps its settings. Update Buddy Link first: it
+then sends lost messages again, also to a Blinky with older firmware.
 
 ### Blinky
 
