@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -309,19 +310,21 @@ func TestHelloAfterBurstTimeRestarts(t *testing.T) {
 func TestNoHelloCloses(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		a, b := net.Pipe()
+		var wg sync.WaitGroup
+		defer wg.Wait() // the bubble must be empty at the end
 		defer b.Close()
 		s := New(a, Options{Transport: "tcp", Addr: "pipe", Registry: source.NewRegistryWith(fakeSrc{}), Hub: hub.New(events.NewBus())})
 		done := make(chan error, 1)
 		go func() { done <- s.Serve(t.Context()); a.Close() }()
-		go io.Copy(io.Discard, b)
-		go func() {
+		wg.Go(func() { io.Copy(io.Discard, b) })
+		wg.Go(func() {
 			for { // pings alone don't keep it open
 				if _, err := b.Write([]byte("{\"t\":\"ping\"}\n")); err != nil {
 					return
 				}
 				time.Sleep(time.Second)
 			}
-		}()
+		})
 		select {
 		case err := <-done:
 			if !errors.Is(err, errNoHello) {
