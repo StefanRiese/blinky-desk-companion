@@ -1,5 +1,63 @@
 # Changelog
 
+## v0.4.1 – 2026-12-31
+
+Fixes from a review of the whole code. The most important ones: flicks work again after the
+Blinky has been on for more than 25 days, and changing a data source in an editor no longer
+overwrites its token. The new firmware was checked in the emulator and with automatic tests,
+not on a board yet.
+
+### Downloads
+
+| File | What it is |
+|---|---|
+| `blinky-firmware-ws146.bin` | Firmware for the Waveshare ESP32-S3-Touch-LCD-1.46 (412×412 LCD), one image to flash at offset 0 |
+| `blinky-firmware-amoled175.bin` | Firmware for the Waveshare ESP32-S3-Touch-AMOLED-1.75 (466×466 AMOLED, speaker, two microphones, battery) |
+| `blinky-app-ws146.bin`, `blinky-app-amoled175.bin` | The app alone, for updates through Buddy Link or over WiFi |
+| `blinky-app-ws146.elf`, `blinky-app-amoled175.elf` | The app with its symbols, to turn a crash's addresses into source lines |
+| `buddy-link-windows-amd64.exe`, `buddy-link-windows-arm64.exe` | Buddy Link for Windows: tray icon, no console window |
+| `Buddy-Link-macos-universal.zip` | Buddy Link.app for macOS (Apple Silicon and Intel), menu bar only |
+| `buddy-link-linux-amd64`, `-arm64`, `-arm` | Buddy Link for Linux (also servers, Raspberry Pi, containers) |
+| `buddy-ctl-<os>-<arch>` | Command line for a running Buddy Link: notifications, moods, data, custom pages, device settings (also export and import), updates, flashing |
+| `SHA256SUMS` | Checksums |
+
+The [setup page](https://stefanriese.github.io/blinky-desk-companion/) flashes the firmware
+from Chrome or Edge (it asks for the board). A Blinky with v0.2.0 or later updates from
+Buddy Link's web UI ("Update to v0.4.1"), and keeps its settings. Update Buddy Link first: it
+then sends lost messages again, also to a Blinky with older firmware.
+
+### Blinky
+
+- Flicks work again after the Blinky has been on for more than 25 days. A mood that was over,
+  or the "Test" chime, no longer comes back after that time.
+- Changing a data source in an editor no longer replaces its token with `***`. A stored token
+  is only kept while the source's address goes to the same server; otherwise enter it again.
+- The web page at `blinky.local` and exports no longer show the tokens and passwords inside the
+  data sources.
+- Two alarms at the same time ring once, not one after the other.
+- The device name can't be empty any more: Buddy Link refused such a Blinky.
+- Settings that can't be saved give an error instead of being lost at the next restart.
+- Many or long data sources no longer keep the setup page and Buddy Link from reading the settings.
+- Long texts from data sources are no longer cut in the middle of a character such as "ü".
+- Indoor climate: the sensor gets enough time to measure.
+
+### Buddy Link
+
+- An update no longer counts as failed when only the last answer of the Blinky was lost.
+- Tokens in headers such as `PRIVATE-TOKEN` and inside addresses are masked in the log, the web
+  UI and exports, and stay when settings are saved, also with older firmware.
+- Control API: a device `config` request with `set` and `get` does both; `set` was ignored.
+- The time sent to a Blinky is always current; it could be up to 30 seconds old.
+- A device on the network that sends no token can't reach services on the Buddy Link computer
+  itself with an `http` source. Set `tcp.token` (and the device's `link.token`) if you need that.
+- Connections on the TCP port that never say who they are get closed, and closed ones no longer
+  use memory.
+- The web UI checks the proxy address and `gui.listen` before saving; a wrong one kept Buddy
+  Link from starting. `gui.listen` with an address in use no longer stops it.
+- The web UI doesn't accept `${file:…}` and `${env:…}`; they work in the config file as before.
+- Weather and air quality: missing values are left out instead of shown as 0.
+- A notification or mood that is too long gives an error.
+
 ## v0.4.0 – 2026-12-30
 
 The Blinky can now update itself over its own WiFi, and updates are safer: a firmware that
