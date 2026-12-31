@@ -334,3 +334,38 @@ func TestLANLogin(t *testing.T) {
 		t.Fatal("the network address must not start without a password")
 	}
 }
+
+// Firmware up to 0.4.0 stores what it is sent, so buddy-link puts masked tokens back itself,
+// and it ignores "set" beside "get", so they go one after the other.
+func TestDeviceConfigRestoresTokensAndSplits(t *testing.T) {
+	stored := []any{map[string]any{"sid": "a", "src": "http", "p": map[string]any{"url": "https://a.example", "token": "T"}}}
+	dev := &fakeDevice{values: map[string]any{"sources": stored}}
+	srv, _ := newWebServer(t, dev)
+	req, _ := http.NewRequest("POST", srv.URL+"/v1/devices/desk/config", strings.NewReader(
+		`{"set":{"sources":[{"sid":"a","src":"http","every":60,"p":{"url":"https://a.example","token":"***"}}]},"get":["sources"]}`))
+	req.Header.Set("Authorization", "Bearer tok")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || strings.Contains(string(body), `"T"`) || !strings.Contains(string(body), "***") {
+		t.Errorf("reply %d %s", resp.StatusCode, body)
+	}
+	sent := false
+	for _, m := range dev.asked {
+		set, ok := m["set"].(map[string]any)
+		if !ok {
+			continue
+		}
+		sent = true
+		b, _ := json.Marshal(set)
+		if !strings.Contains(string(b), `"token":"T"`) || m["get"] != nil {
+			t.Errorf("sent %v", m)
+		}
+	}
+	if !sent {
+		t.Error("set not sent")
+	}
+}

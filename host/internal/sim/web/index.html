@@ -511,7 +511,8 @@ const PAGES = {
       const col = S.weather_stale ? "#6b7280" : "#f2f4f7";
       txt(ic, C - 70, 246, 46, col);
       txt(cToU(w.now.temp).toFixed(1) + "°", C + 30, 240, 40, col, "center", 400);
-      txt(`${label} · ${Math.round(w.now.hum)} % · ${fmtWind(w.now.wind)}`, C + 30, 272, 12, "#8b95a3");
+      txt([label, w.now.hum != null && `${Math.round(w.now.hum)} %`, w.now.wind != null && fmtWind(w.now.wind)]
+        .filter(Boolean).join(" · "), C + 30, 272, 12, "#8b95a3");
     } else txt("no weather data", C, 250, 14, "#6b7280");
     txt(`🏠 ${cToU(S.indoor.temp).toFixed(1)}°  💧 ${Math.round(S.indoor.hum)} %`, C, 318, 18, "#cfd6df");
     const r = dataVal("weather.rain_next_2h");
@@ -547,12 +548,13 @@ const PAGES = {
     const w = S.weather;
     if (!w || !w.days) { txt("no forecast", C, C, 15, "#6b7280"); return; }
     w.days.slice(0, 3).forEach((d, i) => {
+      if (d.min == null || d.max == null || d.code == null) return; // as the firmware's ForecastPage
       const y = 150 + i * 72, [ic] = WMO(d.code), col = S.weather_stale ? "#6b7280" : "#f2f4f7";
       const name = i === 0 ? "Today" : new Date(d.d + "T12:00:00").toLocaleDateString(undefined, { weekday: "short" });
       txt(name, 92, y, 18, col, "left", 600);
       txt(ic, 196, y, 30, col);
       txt(`${Math.round(cToU(d.max))}° / ${Math.round(cToU(d.min))}°`, 300, y - 6, 18, col);
-      txt(`☔ ${d.pop}%  ☀ ${d.sunrise}–${d.sunset}`, 300, y + 16, 11, "#8b95a3");
+      txt([d.pop != null && `☔ ${d.pop}%`, d.sunrise && `☀ ${d.sunrise}–${d.sunset}`].filter(Boolean).join("  "), 300, y + 16, 11, "#8b95a3");
     });
   },
   indoor() {

@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/config"
+	"github.com/StefanRiese/blinky-desk-companion/host/internal/fetch"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/protocol"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/session"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/transport/serial"
@@ -228,6 +229,9 @@ func (l *links) Set(set map[string]any) error {
 		return err
 	}
 	l.flags(&next)
+	if err := checkSaved(l.cfg, next); err != nil {
+		return err
+	}
 	cur := l.cfg
 	if err := l.apply(next); err != nil {
 		return err
@@ -239,6 +243,22 @@ func (l *links) Set(set map[string]any) error {
 		return fmt.Errorf("cannot save %s: %w", l.path, err)
 	}
 	slog.Info("host settings saved", "file", l.path, "keys", len(set))
+	return nil
+}
+
+// checkSaved checks the settings that apply only after a restart: a mistake would show up
+// then, when buddy-link doesn't start and this page is gone.
+func checkSaved(cur, c config.Config) error {
+	if c.Proxy.URL != "" && c.Proxy.URL != cur.Proxy.URL {
+		if err := fetch.CheckProxy(c.Proxy.URL); err != nil {
+			return err
+		}
+	}
+	if c.GUI.Listen != "" && c.GUI.Listen != cur.GUI.Listen {
+		if _, err := net.ResolveTCPAddr("tcp", c.GUI.Listen); err != nil {
+			return fmt.Errorf("gui.listen: %w", err)
+		}
+	}
 	return nil
 }
 

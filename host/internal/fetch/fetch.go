@@ -21,6 +21,8 @@ const MaxBody = 1 << 20
 type Client struct {
 	HTTP      *http.Client
 	UserAgent string
+
+	limited *http.Client // for requests with a Limited context
 }
 
 // Options configures New.
@@ -67,7 +69,25 @@ func New(o Options) (*Client, error) {
 	if o.Version != "" {
 		ua += "/" + o.Version
 	}
-	return &Client{HTTP: &http.Client{Transport: tr, Timeout: o.Timeout}, UserAgent: ua}, nil
+	return &Client{HTTP: &http.Client{Transport: tr, Timeout: o.Timeout}, UserAgent: ua,
+		limited: limitedHTTP(tr, o.Timeout)}, nil
+}
+
+// CheckProxy checks a proxy address (proxy.url) before it is saved.
+func CheckProxy(s string) error {
+	u, err := url.Parse(s)
+	if err != nil {
+		return fmt.Errorf("proxy url: %w", err)
+	}
+	switch u.Scheme {
+	case "http", "https", "socks5", "socks5h":
+	default:
+		return fmt.Errorf("proxy url: %q must start with http://, https:// or socks5://", s)
+	}
+	if u.Hostname() == "" {
+		return fmt.Errorf("proxy url: %q names no host", s)
+	}
+	return nil
 }
 
 // StatusError is returned for non-2xx responses.
@@ -89,7 +109,16 @@ func (c *Client) GetJSON(ctx context.Context, rawURL string, headers map[string]
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := c.HTTP.Do(req)
+	hc := c.HTTP
+	if IsLimited(ctx) {
+		if hc = c.limited; hc == nil {
+			return errOwn // a client not made by New can't tell
+		}
+		if err := checkOwn(ctx, req.URL); err != nil {
+			return err
+		}
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}

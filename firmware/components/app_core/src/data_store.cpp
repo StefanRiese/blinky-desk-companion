@@ -34,12 +34,14 @@ int rank(Origin o)
     return 1;
 }
 
-bool is_stale(uint32_t ts, uint32_t ttl, uint32_t now)
-{
-    return ttl > 0 && now - ts > ttl;
-}
-
 } // namespace
+
+bool DataStore::Entry::is_stale(uint32_t now) const
+{
+    // Once stale, always stale: the clock starts over after 49 days.
+    stale = stale || (ttl > 0 && now - ts > ttl);
+    return stale;
+}
 
 DataStore::DataStore(NowMs now) : now_(std::move(now)) {}
 
@@ -73,7 +75,7 @@ bool DataStore::put_locked(std::string_view key, Value &&value, Origin origin, u
     auto it = m_.find(key);
     if (it != m_.end()) {
         const Entry &old = it->second;
-        if (!is_stale(old.ts, old.ttl, now) && rank(old.origin) > rank(origin)) {
+        if (!old.is_stale(now) && rank(old.origin) > rank(origin)) {
             return false;
         }
         it->second = Entry{std::move(value), origin, now, ttl_ms};
@@ -85,7 +87,7 @@ bool DataStore::put_locked(std::string_view key, Value &&value, Origin origin, u
             uint32_t most = 0;
             for (auto e = m_.begin(); e != m_.end(); ++e) {
                 const Entry &x = e->second;
-                if (is_stale(x.ts, x.ttl, now) && (oldest == m_.end() || now - x.ts - x.ttl > most)) {
+                if (x.is_stale(now) && (oldest == m_.end() || now - x.ts - x.ttl > most)) {
                     oldest = e;
                     most = now - x.ts - x.ttl;
                 }
@@ -112,7 +114,7 @@ void DataStore::remove(std::string_view key)
 
 Item DataStore::item(const Entry &e, uint32_t now) const
 {
-    return Item{e.value, e.origin, now - e.ts, e.ttl, is_stale(e.ts, e.ttl, now)};
+    return Item{e.value, e.origin, now - e.ts, e.ttl, e.is_stale(now)};
 }
 
 std::optional<Item> DataStore::get(std::string_view key) const

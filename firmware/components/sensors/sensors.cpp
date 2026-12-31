@@ -40,7 +40,7 @@ std::optional<core::Climate> read_sht4x(i2c_master_dev_handle_t dev)
     if (i2c_master_transmit(dev, &kSht4xMeasureHigh, 1, 100) != ESP_OK) {
         return std::nullopt;
     }
-    vTaskDelay(pdMS_TO_TICKS(10));
+    vTaskDelay(pdMS_TO_TICKS(10) + 1); // the first tick may end at once, and it needs 8.3 ms
     std::array<uint8_t, 6> raw{};
     if (i2c_master_receive(dev, raw.data(), raw.size(), 100) != ESP_OK) {
         return std::nullopt;

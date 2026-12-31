@@ -124,3 +124,19 @@ func TestLinksSecretStaysMasked(t *testing.T) {
 		t.Error("the masked value replaced the token")
 	}
 }
+
+// These apply only after a restart, when a mistake would keep buddy-link from starting.
+func TestLinksCheckRestartSettings(t *testing.T) {
+	l := newLinks(t, "serial: {enabled: false}\n", nil)
+	for _, set := range []map[string]any{
+		{"proxy.url": "proxy:3128"}, {"proxy.url": "ht!tp://x"},
+		{"gui.password": "pw", "gui.listen": "nonsense"}, {"tcp.token": "${file:/etc/passwd}"},
+	} {
+		if err := l.Set(set); err == nil {
+			t.Errorf("%v accepted", set)
+		}
+	}
+	if err := l.Set(map[string]any{"proxy.url": "http://proxy:3128"}); err != nil {
+		t.Error(err)
+	}
+}

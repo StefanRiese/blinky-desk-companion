@@ -47,6 +47,8 @@ bool needs_internet(std::string_view src);
 
 // json_text is a JSON string's text, or "" for anything else.
 std::string json_text(JsonVariantConst v);
+// cut_text shortens s to at most max bytes without splitting a UTF-8 character.
+std::string cut_text(std::string s, size_t max);
 // coord formats a latitude or longitude with 4 decimals (about 10 m), for settings and URLs.
 std::string coord(double v);
 

@@ -43,7 +43,8 @@ private:
     uint32_t flick_start_ = 0;
     int flick_sign_ = 0;                // 0 = no twist under way
     bool need_rest_ = false;            // a twist was too slow: wait until it stops
-    uint32_t quiet_until_ = 0;          // cooldown after a gesture
+    bool quiet_ = false;                // cooldown after a gesture …
+    uint32_t quiet_until_ = 0;          // … until then
 };
 
 } // namespace core

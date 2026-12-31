@@ -45,6 +45,7 @@
       nothing moves): every mood, no leftovers of the drop, "z" or heart
 
 ### Both boards
+- [ ] After the review fixes: "Test" chime, settings saved on the web page, SHT40 readings
 - [ ] SHT40 connected and readings plausible
 - [ ] RTC keeps the time over a power cycle
 - [ ] The setup page reads and writes settings

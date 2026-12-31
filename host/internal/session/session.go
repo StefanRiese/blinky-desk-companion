@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/StefanRiese/blinky-desk-companion/host/internal/fetch"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/hub"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/protocol"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/source"
@@ -46,6 +47,7 @@ var (
 	errAuth    = errors.New("device sent a wrong or missing token")
 	errVersion = errors.New("protocol version mismatch")
 	errSilence = errors.New("device silent for too long")
+	errNoHello = errors.New("no hello from the other side")
 	sidRe      = regexp.MustCompile(`^[a-z0-9_]{1,16}$`)
 )
 
@@ -67,11 +69,13 @@ type Session struct {
 	conn io.ReadWriteCloser
 	w    *protocol.Writer
 
+	started  time.Time // set once by Serve
 	lastRecv atomic.Int64
 	lastSend atomic.Int64
 
 	mu          sync.Mutex
 	active      bool
+	limited     bool // on the network without a token: see fetch.Limited
 	hello       protocol.Hello
 	helloAt     time.Time // when the last hello arrived, also an ignored one
 	connectedAt time.Time
@@ -90,6 +94,8 @@ type sub struct {
 	params json.RawMessage
 	every  time.Duration
 	cancel context.CancelFunc
+	// limited: the device picks the URL and sent no token (see fetch.Limited).
+	limited bool
 
 	mu     sync.Mutex
 	state  string
@@ -137,8 +143,8 @@ func (s *Session) Serve(ctx context.Context) error {
 		}
 	}()
 
-	now := time.Now().UnixNano()
-	s.lastRecv.Store(now)
+	s.started = time.Now()
+	s.lastRecv.Store(s.started.UnixNano())
 	if s.keepOnSilence() {
 		// The device may have booted before the port was opened: ask it to say hello.
 		s.sendHostHello("")
@@ -170,6 +176,9 @@ func (s *Session) tick() error {
 	s.mu.Lock()
 	active := s.active
 	s.mu.Unlock()
+	if !active && !s.keepOnSilence() && time.Since(s.started) > SilenceLimit {
+		return errNoHello // a port scanner, or a connection that is gone
+	}
 	if active && sinceRecv > SilenceLimit {
 		if !s.keepOnSilence() {
 			return errSilence
@@ -293,6 +302,7 @@ func (s *Session) handleHello(e protocol.Envelope) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
 	s.active = true
+	s.limited = s.opt.Transport == "tcp" && want == "" && !fetch.IsOwn(s.opt.Addr)
 	s.hello = h
 	s.connectedAt = time.Now()
 	s.sensor = nil
@@ -397,7 +407,8 @@ func (s *Session) handleSub(e protocol.Envelope) {
 		return
 	}
 	ctx, cancel := context.WithCancel(s.subCtx)
-	sb := &sub{sid: m.SID, src: src, params: m.P, every: every, cancel: cancel, state: "pending"}
+	sb := &sub{sid: m.SID, src: src, params: m.P, every: every, cancel: cancel, state: "pending",
+		limited: s.limited && m.Src == "http"}
 	s.subs[m.SID] = sb
 	dev := s.hello.Dev
 	s.mu.Unlock()
@@ -419,6 +430,9 @@ func (s *Session) stopSub(sid string) {
 }
 
 func (s *Session) runSub(ctx context.Context, sb *sub) {
+	if sb.limited {
+		ctx = fetch.Limited(ctx)
+	}
 	fails := 0
 	for {
 		fctx, cancel := context.WithTimeout(ctx, 30*time.Second)

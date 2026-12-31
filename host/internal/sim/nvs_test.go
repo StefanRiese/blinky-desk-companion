@@ -1,8 +1,10 @@
 package sim
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/protocol"
@@ -112,5 +114,75 @@ func TestNVSColor(t *testing.T) {
 	}
 	if err := n.SetMany(map[string]any{"ui.color": "#4ade80"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Editors send the whole sources list back with its tokens masked.
+func TestSetKeepsMaskedSourceTokens(t *testing.T) {
+	d := newTestDevice(t)
+	src := func(url, token string) map[string]any {
+		return map[string]any{"sources": []any{map[string]any{"sid": "a", "src": "http",
+			"p": map[string]any{"url": url, "headers": map[string]any{"PRIVATE-TOKEN": token}}}}}
+	}
+	if err := d.nvs.SetMany(src("https://a.example/1", "T")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.nvs.SetMany(src("https://a.example/2", "***")); err != nil {
+		t.Fatal(err)
+	}
+	cfgs, _ := d.nvs.Sources()
+	if cfgs[0].P["url"] != "https://a.example/2" || cfgs[0].P["headers"].(map[string]any)["PRIVATE-TOKEN"] != "T" {
+		t.Errorf("stored %+v", cfgs[0].P)
+	}
+	if err := d.nvs.SetMany(src("https://evil.example", "***")); err == nil {
+		t.Error("a stored token may not go to another server")
+	}
+	if err := d.nvs.SetMany(map[string]any{"dev": ""}); err == nil {
+		t.Error("empty dev accepted")
+	}
+}
+
+func TestFailedSaveChangesNothing(t *testing.T) {
+	d := newTestDevice(t)
+	d.nvs.path = t.TempDir() // a directory can't be written as a file
+	if err := d.nvs.SetMany(map[string]any{"units.temp": "F"}); err == nil || d.nvs.String("units.temp") != "C" {
+		t.Errorf("%v, units.temp %s", err, d.nvs.String("units.temp"))
+	}
+}
+
+func TestConfigSetWithGetAndPages(t *testing.T) {
+	d := newTestDevice(t)
+	var got []any
+	reply := func(v any) {
+		if _, err := protocol.Encode(v); err != nil {
+			t.Errorf("reply too long: %v", err)
+		}
+		got = append(got, v)
+	}
+	d.handleConfig(mustEnvelope(t, `{"t":"config","id":1,"set":{"units.temp":"F"},"get":["units"]}`), reply)
+	if c, ok := got[0].(protocol.Config); !ok || len(got) != 1 || c.Values["units.temp"] != "F" {
+		t.Fatalf("set with get: %#v", got)
+	}
+	got = nil
+	if err := d.nvs.SetMany(map[string]any{"location.name": strings.Repeat("x", 1500)}); err != nil {
+		t.Fatal(err)
+	}
+	seen, from := 0, 0
+	for {
+		d.handleConfig(mustEnvelope(t, fmt.Sprintf(`{"t":"config","id":2,"get":["*"],"from":%d}`, from)), reply)
+		c := got[len(got)-1].(protocol.Config)
+		seen += len(c.Values)
+		if c.Next == 0 {
+			break
+		}
+		from = c.Next
+	}
+	if all := len(d.nvs.Flat([]string{"*"})); len(got) < 2 || seen != all {
+		t.Errorf("%d values in %d messages, want %d", seen, len(got), all)
+	}
+	d.nvs.SetMany(map[string]any{"location.name": strings.Repeat("x", 3000)})
+	d.handleConfig(mustEnvelope(t, `{"t":"config","id":3,"get":["location.name"]}`), reply)
+	if c := got[len(got)-1].(protocol.Config); len(c.TooLong) != 1 || c.TooLong[0] != "location.name" {
+		t.Errorf("too long: %+v", c)
 	}
 }

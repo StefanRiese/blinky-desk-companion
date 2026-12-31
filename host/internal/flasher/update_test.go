@@ -24,6 +24,9 @@ type otaDevice struct {
 
 	loseBlock map[int]int // seq → how many times the block is lost on its way in
 	loseAck   map[int]int // seq → how many times its ack is lost
+	loseEnd   int         // how many times the ack of end is lost
+	ended     bool        // the image is in
+	oldEnd    bool        // firmware up to 0.4.0: refuses a second end
 	old       bool        // firmware up to 0.3.1: refuses a block it already has
 }
 
@@ -66,10 +69,17 @@ func (d *otaDevice) Request(_ context.Context, m map[string]any) (map[string]any
 		if lose(d.loseAck, seq) {
 			return nil, errLost
 		}
+	case m["end"] == true && d.ended && d.oldEnd:
+		return map[string]any{"t": "err", "msg": "no update in progress"}, nil
 	case m["end"] == true:
 		sum := sha256.Sum256(d.got)
 		if hex.EncodeToString(sum[:]) != d.sha {
 			return map[string]any{"t": "err", "msg": "SHA-256 differs"}, nil
+		}
+		d.ended = true
+		if d.loseEnd > 0 {
+			d.loseEnd--
+			return nil, errLost
 		}
 	default:
 		return nil, errors.New("unexpected message")
@@ -86,7 +96,7 @@ func TestSend(t *testing.T) {
 		done := make(chan error, 1)
 		// A target per run: a finished job may still count as running for a moment.
 		j, err := js.Start("update", fmt.Sprintf("desk%d", runs), func(r jobs.Report) error {
-			err := Send(context.Background(), dev, img, "0.2.0", r)
+			_, err := Send(context.Background(), dev, img, "0.2.0", r)
 			done <- err
 			return err
 		})
@@ -118,6 +128,15 @@ func TestSend(t *testing.T) {
 	dev = &otaDevice{failAt: -1, loseBlock: map[int]int{4: blockTries}}
 	if err := run(dev); !errors.Is(err, context.DeadlineExceeded) || !dev.aborted {
 		t.Fatalf("a block that never arrives must stop the update and abort it: %v", err)
+	}
+	// A lost ack of "end" is no failed update: the device has the image and restarts.
+	for _, oldEnd := range []bool{false, true} {
+		for _, n := range []int{1, 100} {
+			dev = &otaDevice{failAt: -1, loseEnd: n, oldEnd: oldEnd}
+			if err := run(dev); err != nil || dev.aborted {
+				t.Fatalf("lost ack of end (old firmware %v, %d times): %v", oldEnd, n, err)
+			}
+		}
 	}
 	// "expected block" to a first try is a real error.
 	dev = &otaDevice{failAt: -1, old: true, next: 1}

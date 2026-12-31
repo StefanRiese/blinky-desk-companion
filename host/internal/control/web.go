@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -192,9 +193,9 @@ func (s *Server) deviceSettings(w http.ResponseWriter, r *http.Request) {
 		from = int(next)
 	}
 
-	values := map[string]any{}
+	values, tooLong := map[string]any{}, []any{}
 	for _, g := range groups {
-		reply, err := ask(map[string]any{"t": "config", "get": []string{g}})
+		reply, err := protocol.ReadConfig([]string{g}, ask)
 		if err != nil {
 			writeErr(w, http.StatusGatewayTimeout, g+": "+err.Error())
 			return
@@ -204,10 +205,20 @@ func (s *Server) deviceSettings(w http.ResponseWriter, r *http.Request) {
 				values[k] = val
 			}
 		}
+		if long, ok := reply["too_long"].([]any); ok {
+			tooLong = append(tooLong, long...)
+		}
 	}
+	// A value too long for the link can only be edited on the device's own page: leave the
+	// setting out, so the form doesn't show its default instead.
+	schema = slices.DeleteFunc(schema, func(e any) bool {
+		m, _ := e.(map[string]any)
+		return slices.Contains(tooLong, m["key"])
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
-		"schema": schema,
-		"values": protocol.MaskValue(values),
+		"schema":   schema,
+		"values":   protocol.MaskValue(values),
+		"too_long": tooLong,
 	})
 }
 

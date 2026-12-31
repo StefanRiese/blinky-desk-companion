@@ -48,13 +48,21 @@ private:
     struct Timed {
         Mood mood;
         uint32_t until = 0;
-        bool active(uint32_t now) const { return !mood.name.empty() && static_cast<int32_t>(until - now) > 0; }
+        // active forgets the mood once it is over: 25 days later the comparison would turn
+        // around and show it again.
+        bool active(uint32_t now)
+        {
+            if (!mood.name.empty() && static_cast<int32_t>(until - now) <= 0) {
+                mood = {};
+            }
+            return !mood.name.empty();
+        }
     };
 
     const core::Settings &settings_;
     const core::DataStore &store_;
     mutable std::mutex mu_;
-    Timed reaction_, override_;
+    mutable Timed reaction_, override_;
 };
 
 // is_rain / is_snow classify WMO weather codes (as used by Open-Meteo).

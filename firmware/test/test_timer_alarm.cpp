@@ -140,3 +140,19 @@ TEST_CASE("alarm clock: edit on the page, ring, snooze, stop")
     const std::tm sat = at(6, 8, 55);
     CHECK(clock.tick(&sat, 2'000'000) == E::None); // not on weekends
 }
+
+TEST_CASE("alarm clock: two alarms at the same time ring once")
+{
+    core::MemoryStorage storage;
+    core::Settings settings(storage);
+    settings.set("alarm.list", R"([{"at":"07:00","on":true},{"at":"07:00","on":true},{"at":"07:01","on":true}])");
+    core::AlarmClock clock(settings);
+    using E = core::AlarmClock::Event;
+    const std::tm seven = at(1, 7, 0), later = at(1, 7, 1);
+    CHECK(clock.tick(&seven, 1000) == E::Ringing);
+    clock.input(Action::Shake, -1, false, seven, 2000); // stop
+    for (uint32_t t = 3000; t < 60'000; t += 1000) {
+        CHECK(clock.tick(&seven, t) == E::None);
+    }
+    CHECK(clock.tick(&later, 61'000) == E::Ringing); // the next one does ring
+}

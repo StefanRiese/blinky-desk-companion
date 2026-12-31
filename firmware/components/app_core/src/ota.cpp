@@ -194,6 +194,9 @@ std::string OtaReceiver::handle(JsonVariantConst m)
         hash_ = Sha256();
         return ack(id);
     }
+    if (finished_ && !active_ && (m["end"] | false)) {
+        return ack(id); // sent again because our ack was lost; the image is in
+    }
     if (!active_) {
         return err(id, "no update in progress");
     }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/protocol"
@@ -73,6 +74,9 @@ func LoadNVS(path, dev string) (*NVS, error) {
 		if err := json.Unmarshal(b, &n.tree); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		if n.tree["dev"] == "" {
+			n.tree["dev"] = dev // versions up to 0.4.0 accepted an empty name
+		}
 		if err := n.validate(); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
@@ -113,6 +117,10 @@ func (n *NVS) Masked() map[string]any { return protocol.MaskValue(n.tree).(map[s
 // Replace sets a new tree. "***" values keep the stored secret. A changed location turns
 // location.auto off unless that changed too.
 func (n *NVS) Replace(tree map[string]any) error {
+	tree = maps.Clone(tree)
+	if err := n.restoreSources(tree); err != nil {
+		return err
+	}
 	merged := mergeSecrets(tree, n.tree).(map[string]any)
 	next := &NVS{tree: merged}
 	oldAuto, _ := n.Get("location.auto")
@@ -133,8 +141,7 @@ func (n *NVS) Replace(tree map[string]any) error {
 	if s, _ := merged["dev"].(string); s == "" {
 		return errors.New("dev must not be empty")
 	}
-	n.tree = merged
-	return n.Save()
+	return n.saveOr(merged, n.tree)
 }
 
 // Get returns the value at a dotted path.
@@ -199,8 +206,28 @@ func (n *NVS) Set(path string, v any) error {
 // change sets location.auto (the found location is stored that way), as in the firmware.
 var locationKeys = []string{"location.name", "location.lat", "location.lon", "location.tz"}
 
+// restoreSources puts the stored secrets back where set["sources"] has them masked.
+func (n *NVS) restoreSources(set map[string]any) error {
+	next, ok := set["sources"]
+	if !ok {
+		return nil
+	}
+	sources, err := protocol.RestoreSources(next, n.tree["sources"])
+	if err == nil {
+		set["sources"] = sources
+	}
+	return err
+}
+
 // SetMany applies config "set" values atomically and saves.
 func (n *NVS) SetMany(set map[string]any) error {
+	set = maps.Clone(set)
+	if v, ok := set["dev"]; ok && v == "" {
+		return errors.New("dev must not be empty")
+	}
+	if err := n.restoreSources(set); err != nil {
+		return err
+	}
 	backup := deepCopy(n.tree).(map[string]any)
 	byHand := false
 	for _, k := range locationKeys {
@@ -210,7 +237,6 @@ func (n *NVS) SetMany(set map[string]any) error {
 		}
 	}
 	if _, ok := set["location.auto"]; byHand && !ok {
-		set = maps.Clone(set)
 		set["location.auto"] = false
 	}
 	for k, v := range set {
@@ -226,13 +252,27 @@ func (n *NVS) SetMany(set map[string]any) error {
 		n.tree = backup
 		return err
 	}
-	return n.Save()
+	return n.saveOr(n.tree, backup)
+}
+
+// saveOr stores tree, or goes back to before if that fails, as the firmware does.
+func (n *NVS) saveOr(tree, before map[string]any) error {
+	n.tree = tree
+	if err := n.Save(); err != nil {
+		n.tree = before
+		return err
+	}
+	return nil
 }
 
 // Flat returns the requested keys ("*" = all) as dotted leaves, secrets masked.
 func (n *NVS) Flat(keys []string) map[string]any {
 	all := map[string]any{}
-	flatten("", n.Masked(), all)
+	flatten("", n.tree, all)
+	for k, v := range all {
+		// Masked by its last name, so that a setting is masked however deep it is.
+		all[k] = protocol.MaskValue(map[string]any{k: v}).(map[string]any)[k]
+	}
 	out := map[string]any{}
 	for _, k := range keys {
 		if k == "*" {
@@ -245,6 +285,30 @@ func (n *NVS) Flat(keys []string) map[string]any {
 		}
 	}
 	return out
+}
+
+// FlatPage returns the settings Flat returns, as many from index from on as fit in budget
+// bytes of JSON, with the index to go on at (0 = that was all). tooLong names the ones that
+// don't fit even alone. The index counts the sorted keys; the firmware counts its registry.
+func (n *NVS) FlatPage(keys []string, from, budget int) (values map[string]any, next int, tooLong []string) {
+	all := n.Flat(keys)
+	names := slices.Sorted(maps.Keys(all))
+	values = map[string]any{}
+	used := 0
+	for i := max(from, 0); i < len(names); i++ {
+		k := names[i]
+		b, _ := json.Marshal(map[string]any{k: all[k]})
+		if len(b) > budget {
+			tooLong = append(tooLong, k)
+			continue
+		}
+		if used+len(b) > budget {
+			return values, i, tooLong
+		}
+		values[k] = all[k]
+		used += len(b)
+	}
+	return values, 0, tooLong
 }
 
 func flatten(prefix string, v any, out map[string]any) {

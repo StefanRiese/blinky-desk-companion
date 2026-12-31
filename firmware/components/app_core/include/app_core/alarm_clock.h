@@ -68,7 +68,7 @@ private:
     bool snoozed_ = false;
     uint32_t snooze_until_ = 0;
     std::string snooze_text_;
-    std::string last_fired_; // "YYYY-MM-DD HH:MM #i": an alarm fires once per minute
+    std::string last_fired_; // "YYYY-MM-DD HH:MM": one ringing per minute, also with two alarms at that time
 };
 
 } // namespace core

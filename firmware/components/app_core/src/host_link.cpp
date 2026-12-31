@@ -326,6 +326,29 @@ void HostLink::mark_ok(std::string_view name, bool by_src)
     }
 }
 
+void HostLink::send_values(JsonVariantConst m, std::optional<int> id, uint32_t now)
+{
+    std::vector<std::string> want, too_long;
+    for (JsonVariantConst k : m["get"].as<JsonArrayConst>()) {
+        want.push_back(json_text(k));
+    }
+    JsonDocument reply;
+    reply["t"] = "config";
+    if (id) {
+        reply["id"] = *id;
+    }
+    // Room for {"t":"config","id":…,"values":…,"next":…,"too_long":["sources"]}.
+    const size_t next = settings_values_page(reply["values"].to<JsonObject>(), settings_, want,
+                                             static_cast<size_t>(std::max(0, m["from"] | 0)), proto::kMaxLine - 128, too_long);
+    if (next > 0) {
+        reply["next"] = next;
+    }
+    for (const std::string &k : too_long) {
+        reply["too_long"].add(k);
+    }
+    send(serialize(reply), now);
+}
+
 void HostLink::handle_config(JsonVariantConst m, uint32_t now)
 {
     const std::optional<int> id = m["id"].is<int>() ? std::optional<int>(m["id"].as<int>()) : std::nullopt;
@@ -360,29 +383,21 @@ void HostLink::handle_config(JsonVariantConst m, uint32_t now)
         send(serialize(reply), now);
         return;
     }
-    if (m["get"].is<JsonArrayConst>()) {
-        JsonDocument reply;
-        reply["t"] = "config";
-        if (id) {
-            reply["id"] = *id;
-        }
-        JsonObject values = reply["values"].to<JsonObject>();
-        for (JsonVariantConst k : m["get"].as<JsonArrayConst>()) {
-            settings_values(values, settings_, json_text(k));
-        }
-        send(serialize(reply), now);
-        return;
-    }
-    if (!m["set"].is<JsonObjectConst>()) {
-        return;
-    }
+    const bool set = m["set"].is<JsonObjectConst>(), get = m["get"].is<JsonArrayConst>();
     std::vector<std::string> keys;
-    if (auto e = apply_settings(settings_, m["set"].as<JsonObjectConst>(), keys)) {
-        send(proto::err(id, "bad_value", *e), now);
-        return;
+    if (set) {
+        if (auto e = apply_settings(settings_, m["set"].as<JsonObjectConst>(), keys)) {
+            send(proto::err(id, "bad_value", *e), now);
+            return;
+        }
     }
-    if (id) {
+    if (get) { // with set: the values answer it, as they are now
+        send_values(m, id, now);
+    } else if (set && id) {
         send(proto::ack(*id), now);
+    }
+    if (!set) {
+        return;
     }
     const bool relink_needed =
         std::any_of(keys.begin(), keys.end(), [](const std::string &k) { return k == "dev" || k == "link.token"; });

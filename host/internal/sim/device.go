@@ -615,14 +615,17 @@ func (d *Device) handleConfig(e protocol.Envelope, reply func(any)) {
 		}
 		return
 	}
-	if len(m.Get) > 0 {
+	get := func() {
 		d.mu.Lock()
-		vals := d.nvs.Flat(m.Get)
+		// Room for {"t":"config","id":…,"values":…,"next":…,"too_long":["sources"]}.
+		vals, next, tooLong := d.nvs.FlatPage(m.Get, m.From, protocol.MaxLine-128)
 		d.mu.Unlock()
-		reply(protocol.Config{T: "config", ID: m.ID, Values: vals})
-		return
+		reply(protocol.Config{T: "config", ID: m.ID, Values: vals, Next: next, TooLong: tooLong})
 	}
 	if len(m.Set) == 0 {
+		if len(m.Get) > 0 {
+			get()
+		}
 		return
 	}
 	d.mu.Lock()
@@ -635,7 +638,9 @@ func (d *Device) handleConfig(e protocol.Envelope, reply func(any)) {
 		reply(protocol.Err{T: "err", ID: m.ID, Code: "bad_value", Msg: err.Error()})
 		return
 	}
-	if m.ID != nil {
+	if len(m.Get) > 0 {
+		get() // set and get in one message: the values answer it
+	} else if m.ID != nil {
 		reply(protocol.Ack{T: "ack", ID: *m.ID})
 	}
 	for k := range m.Set {
@@ -709,10 +714,12 @@ func (d *Device) applyWeather(w *protocol.Weather, src string) {
 	d.weather, d.weatherAt, d.weatherTTL = w, time.Now(), ttl
 	d.mu.Unlock()
 	d.store.Put("weather.now.temp", w.Now.Temp, src, ttl)
-	d.store.Put("weather.now.feels", w.Now.Feels, src, ttl)
-	d.store.Put("weather.now.hum", w.Now.Hum, src, ttl)
 	d.store.Put("weather.now.code", w.Now.Code, src, ttl)
-	d.store.Put("weather.now.wind", w.Now.Wind, src, ttl)
+	for k, v := range map[string]*float64{"feels": w.Now.Feels, "hum": w.Now.Hum, "wind": w.Now.Wind} {
+		if v != nil { // the weather service may leave values out
+			d.store.Put("weather.now."+k, *v, src, ttl)
+		}
+	}
 	rain := 0.0
 	for _, r := range w.RainNext2h {
 		rain += r

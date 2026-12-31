@@ -73,12 +73,12 @@ func (u *Updater) Start(req UpdateRequest) (jobs.Job, error) {
 		if len(devs) == 0 {
 			return fmt.Errorf("device %s went away", req.Dev)
 		}
-		started := time.Now()
-		if err := Send(ctx, devs[0], img, info.Version, r); err != nil {
+		sent, err := Send(ctx, devs[0], img, info.Version, r)
+		if err != nil {
 			return err
 		}
 		r.Step("the Blinky restarts with the new firmware")
-		return u.waitBack(ctx, req.Dev, info.Version, started)
+		return u.waitBack(ctx, req.Dev, info.Version, sent)
 	})
 }
 
@@ -94,9 +94,10 @@ type refusedError struct{ msg string }
 
 func (e refusedError) Error() string { return "the device refused the update: " + e.msg }
 
-// Send sends img to dev as "ota" messages and returns when the device has checked it. A
-// block without a reply is sent again: the block or its ack may have been lost on the way.
-func Send(ctx context.Context, dev hub.Device, img []byte, version string, r jobs.Report) error {
+// Send sends img to dev as "ota" messages and returns when the device has checked it, with
+// the time just before the device could restart. A block without a reply is sent again: the
+// block or its ack may have been lost on the way.
+func Send(ctx context.Context, dev hub.Device, img []byte, version string, r jobs.Report) (time.Time, error) {
 	ask := func(msg map[string]any, timeout time.Duration) error {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
@@ -112,7 +113,7 @@ func Send(ctx context.Context, dev hub.Device, img []byte, version string, r job
 	r.Step(fmt.Sprintf("sending firmware %s (%d KiB)", version, len(img)>>10))
 	begin := map[string]any{"size": len(img), "sha256": firmware.SHA256(img), "version": version}
 	if err := ask(map[string]any{"t": "ota", "begin": begin}, 30*time.Second); err != nil {
-		return err
+		return time.Time{}, err
 	}
 	sendBlock := func(seq int, block []byte) error {
 		msg := map[string]any{"t": "ota", "seq": seq, "data": base64.StdEncoding.EncodeToString(block)}
@@ -134,12 +135,30 @@ func Send(ctx context.Context, dev hub.Device, img []byte, version string, r job
 		block := img[off:min(off+protocol.OTABlock, len(img))]
 		if err := sendBlock(seq, block); err != nil {
 			_ = dev.Send(protocol.OTA{T: "ota", Abort: true}) // best effort; the update failed anyway
-			return fmt.Errorf("block %d: %w", seq, err)
+			return time.Time{}, fmt.Errorf("block %d: %w", seq, err)
 		}
 		r.Progress(off+len(block), len(img))
 	}
 	r.Step("the device checks the image")
-	return ask(map[string]any{"t": "ota", "end": true}, 30*time.Second)
+	sent := time.Now()
+	for try := 1; ; try++ {
+		err := ask(map[string]any{"t": "ota", "end": true}, blockTimeout)
+		var refused refusedError
+		if err == nil || ctx.Err() != nil {
+			return sent, err
+		}
+		if errors.As(err, &refused) && try == 1 {
+			return sent, err
+		}
+		if !errors.As(err, &refused) && errors.Is(err, context.DeadlineExceeded) && try < blockTries {
+			slog.Warn("update: no reply to the end, sending it again", "dev", dev.ID(), "try", try+1)
+			continue
+		}
+		// The reply was lost, or the device restarted before it: then the update is in (and
+		// firmware up to 0.4.0 refuses a second end). The next hello tells.
+		r.Step("no answer from the Blinky; waiting to see whether it restarts")
+		return sent, nil
+	}
 }
 
 // waitBack waits until dev is connected again with firmware version (any new connection

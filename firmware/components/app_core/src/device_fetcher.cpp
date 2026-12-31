@@ -188,7 +188,7 @@ bool geo_values(std::string_view body, JsonObject out)
     out["lat"] = lat;
     out["lon"] = lon;
     if (r["city"].is<const char *>()) {
-        out["city"] = std::string(r["city"].as<const char *>()).substr(0, 40);
+        out["city"] = cut_text(r["city"].as<std::string>(), 40);
     }
     if (r["timezone"].is<const char *>()) {
         out["tz"] = r["timezone"].as<const char *>();
@@ -277,13 +277,13 @@ std::optional<std::string> http_values(std::string_view body, JsonObjectConst pi
         }
         n++;
         if (v.is<const char *>()) {
-            out[kv.key()] = std::string(v.as<const char *>()).substr(0, 120);
+            out[kv.key()] = cut_text(v.as<std::string>(), 120);
         } else if (v.is<bool>() || v.is<double>() || v.isNull()) {
             out[kv.key()] = v;
         } else {
             std::string s;
             serializeJson(v, s);
-            out[kv.key()] = s.substr(0, 120); // objects and lists as short JSON text
+            out[kv.key()] = cut_text(std::move(s), 120); // objects and lists as short JSON text
         }
     }
     if (n == 0) {

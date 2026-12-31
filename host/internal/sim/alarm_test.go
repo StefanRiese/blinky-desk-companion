@@ -115,3 +115,24 @@ func TestNextAlarm(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// Two alarms at the same time ring once.
+func TestTwoAlarmsAtTheSameTime(t *testing.T) {
+	d := newTestDevice(t)
+	d.clockSet = true
+	now := time.Now()
+	at := d.localTimeLocked(now).Format("15:04")
+	a := map[string]any{"at": at, "on": true}
+	if err := d.nvs.SetMany(map[string]any{"alarm.list": []any{a, a}}); err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	first := len(d.alarmTickLocked(now))
+	d.mu.Unlock()
+	d.InputAt("long_press", -1) // stop
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if again := d.alarmTickLocked(now); first == 0 || len(again) != 0 {
+		t.Errorf("first %d, after stopping %v", first, again)
+	}
+}

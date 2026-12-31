@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/session"
 )
@@ -37,6 +38,10 @@ func ServeListener(ctx context.Context, ln net.Listener, opt session.Options) er
 				return nil
 			}
 			slog.Warn("tcp: accept", "err", err)
+			select { // e.g. too many open files: don't spin
+			case <-ctx.Done():
+			case <-time.After(100 * time.Millisecond):
+			}
 			continue
 		}
 		if tc, ok := conn.(*net.TCPConn); ok {
@@ -47,10 +52,7 @@ func ServeListener(ctx context.Context, ln net.Listener, opt session.Options) er
 		o.Addr = conn.RemoteAddr().String()
 		wg.Go(func() {
 			defer conn.Close()
-			go func() {
-				<-ctx.Done()
-				conn.Close()
-			}()
+			defer context.AfterFunc(ctx, func() { conn.Close() })()
 			err := session.New(conn, o).Serve(ctx)
 			slog.Debug("tcp: closed", "addr", o.Addr, "err", err)
 		})

@@ -61,3 +61,20 @@ TEST_CASE("MotionDetector: a cooldown after a gesture, and taps on the desk don'
     // A few single knocks (0.5 g) are far from a shake.
     CHECK(feed(m, t, 200, [](int i) { return MotionSample{i % 50 == 0 ? 0.5f : 0.0f, 0, 1, 0}; }).empty());
 }
+
+TEST_CASE("MotionDetector: still works after 25 days (the clock's sign turns around)")
+{
+    constexpr uint32_t kDay = 86'400'000;
+    for (const uint32_t start : {0u, 30 * kDay, 45 * kDay}) {
+        CAPTURE(start);
+        MotionDetector m;
+        uint32_t t = start;
+        feed(m, t, 50, [](int) { return kRest; });
+        auto twist = [](int i) { return MotionSample{0, 0, 1, i < 15 ? -300.0f : 0.0f}; };
+        CHECK(feed(m, t, 30, twist) == std::vector<Gesture>{Gesture::FlickRight});
+        feed(m, t, 100, [](int) { return kRest; }); // the cooldown ends
+        t += 26 * kDay;
+        feed(m, t, 100, [](int) { return kRest; });
+        CHECK(feed(m, t, 30, twist) == std::vector<Gesture>{Gesture::FlickRight});
+    }
+}

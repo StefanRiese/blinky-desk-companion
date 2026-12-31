@@ -10,6 +10,7 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/fetch"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/protocol"
@@ -104,14 +105,20 @@ func (r *Registry) Get(name string) (Source, error) {
 
 // Fetch runs a source. Identical requests (same source and params) within half the
 // source's minimum interval (max 60 s) share one result, so several devices with the
-// same subscription cause one upstream request.
+// same subscription cause one upstream request. The time is never shared: it would be old.
 func (r *Registry) Fetch(ctx context.Context, name string, params json.RawMessage) (Result, error) {
 	s, err := r.Get(name)
 	if err != nil {
 		return Result{}, err
 	}
+	if name == "time" {
+		return s.Fetch(ctx, params)
+	}
 	ttl := min(s.MinInterval()/2, time.Minute)
 	key := name + "|" + canonical(params)
+	if fetch.IsLimited(ctx) {
+		key = "limited|" + key // must not see what others fetched from this computer
+	}
 	r.mu.Lock()
 	e, ok := r.cache[key]
 	if !ok {
@@ -173,6 +180,17 @@ func decodeParams(p json.RawMessage, out any) error {
 		return fmt.Errorf("params: %w", err)
 	}
 	return nil
+}
+
+// cut shortens s to at most n bytes without splitting a character.
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // round1 rounds to one decimal to keep messages small.

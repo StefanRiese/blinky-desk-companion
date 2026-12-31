@@ -51,4 +51,8 @@ func TestOTARepeatedBlock(t *testing.T) {
 	if got := string(d.ota.data); got != "onetwo" {
 		t.Errorf("stored %q", got)
 	}
+	d.ota = otaState{done: true} // the image is in, but the ack of end was lost
+	if _, ack := send(map[string]any{"end": true}).(protocol.Ack); !ack {
+		t.Error("end sent again was refused")
+	}
 }

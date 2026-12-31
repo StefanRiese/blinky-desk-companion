@@ -34,12 +34,15 @@ func TestAuthAndValidation(t *testing.T) {
 		{"GET", "/v1/status", "tok", "", 200},
 		{"GET", "/v1/devices", "tok", "", 200},
 		{"POST", "/v1/notify", "tok", `{"text":""}`, 400},
-		{"POST", "/v1/notify", "tok", `{"text":"hi"}`, 404}, // no device connected
+		{"POST", "/v1/notify", "tok", `{"text":"hi"}`, 404},                                // no device connected
+		{"POST", "/v1/notify", "tok", `{"text":"` + strings.Repeat("x", 3000) + `"}`, 400}, // too long for a line
+		{"POST", "/v1/mood", "tok", `{"mood":"` + strings.Repeat("x", 3000) + `"}`, 400},
 		{"GET", "/v1/notify", "tok", "", 405},
 		{"PUT", "/v1/pages/ci", "tok", `{"title":"x"}`, 400},
 		{"POST", "/v1/devices/x/config", "tok", `{"get":["*"]}`, 404},
 		{"POST", "/v1/devices/x/config", "tok", `{"test_sound":50}`, 404}, // accepted, no device
 		{"POST", "/v1/devices/x/config", "tok", `{}`, 400},
+		{"POST", "/v1/devices/x/config", "tok", `{"test_sound":50,"get":["*"]}`, 400},
 	}
 	for _, c := range cases {
 		if got := do(c.method, c.path, c.token, c.body); got != c.want {

@@ -117,6 +117,9 @@ All three programs have `--help` on every command. Logs are structured (`log/slo
 - **Serial:** on by default, auto-detects ESP32-S3 native USB (`303a:*`) and CH340/CH9102
   (`1a86:7523`, `1a86:55d4`). DTR/RTS are kept low so the board doesn't reset.
 - **TCP:** enabled by default on `:7531`; configure with `--tcp ADDR` or `tcp.enabled` / `tcp.listen`. Optional device token.
+  Without a token any device on the network may connect, so its `http` sources can't reach
+  this computer itself (`localhost`, its own addresses, link-local ones). Other addresses on
+  your network work, so set `tcp.token` in a network you don't trust. USB has no limit.
 - **mDNS:** with TCP on, `buddy-link` announces itself as `_blinky._tcp` (TXT `ver`, `proto`,
   `token=0|1`), so devices with `link.tcp_host = "auto"` find it. Off with `tcp.mdns: false`.
 - **Without installing:** just run `buddy-link` (e.g. `buddy-link.exe` on a Windows laptop with the
@@ -196,7 +199,8 @@ log:     {level: info}
 ```
 
 Every key can be overridden with `BUDDY_LINK_<SECTION>_<KEY>`, e.g. `BUDDY_LINK_TCP_ENABLED=true`.
-Values may reference `${env:NAME}` or `${file:PATH}`.
+Values may reference `${env:NAME}` or `${file:PATH}`, but only in the file itself: the web UI
+doesn't accept references.
 
 ## Layout
 

@@ -32,7 +32,8 @@ Gesture MotionDetector::add(const MotionSample &s, uint32_t now_ms)
     gz_ += (s.az - gz_) * kAlpha;
     const float d[3] = {s.ax - gx_, s.ay - gy_, s.az - gz_};
 
-    const bool quiet = static_cast<int32_t>(now_ms - quiet_until_) < 0;
+    // Forget the cooldown once it is over: 25 days later the comparison would turn around.
+    quiet_ = quiet_ && static_cast<int32_t>(now_ms - quiet_until_) < 0;
 
     // Shake: strong pushes that change direction (on the strongest axis) several times.
     int axis = 0;
@@ -56,7 +57,8 @@ Gesture MotionDetector::add(const MotionSample &s, uint32_t now_ms)
         turns_.clear();
         last_sign_ = 0;
         flick_sign_ = 0;
-        if (!quiet) {
+        if (!quiet_) {
+            quiet_ = true;
             quiet_until_ = now_ms + kCooldownMs;
             return Gesture::Shake;
         }
@@ -79,7 +81,8 @@ Gesture MotionDetector::add(const MotionSample &s, uint32_t now_ms)
     } else if (std::fabs(s.gz) < kRestDps) {
         const int sign = flick_sign_;
         flick_sign_ = 0;
-        if (!quiet) {
+        if (!quiet_) {
+            quiet_ = true;
             quiet_until_ = now_ms + kCooldownMs;
             // Counterclockwise from the front turns the top to the left.
             return sign > 0 ? Gesture::FlickLeft : Gesture::FlickRight;

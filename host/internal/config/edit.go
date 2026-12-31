@@ -120,6 +120,10 @@ func Edit(b []byte, set map[string]any) ([]byte, error) {
 		if reflect.TypeOf(set[k]) != reflect.TypeOf(def) {
 			return nil, fmt.Errorf("%s must be a %s", k, reflect.TypeOf(def))
 		}
+		// ${file:…} would show any file this program can read in the web UI.
+		if s, ok := set[k].(string); ok && strings.HasPrefix(s, "${") {
+			return nil, fmt.Errorf("%s: ${env:…} and ${file:…} only work in the config file itself", k)
+		}
 		var val yaml.Node
 		if err := val.Encode(set[k]); err != nil {
 			return nil, fmt.Errorf("%s: %w", k, err)

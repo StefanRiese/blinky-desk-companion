@@ -92,18 +92,12 @@ func (h *HTTP) Fetch(ctx context.Context, raw json.RawMessage) (Result, error) {
 func scalar(v any) any {
 	switch t := v.(type) {
 	case string:
-		if len(t) > 120 {
-			return t[:120]
-		}
-		return t
+		return cut(t, 120)
 	case float64, bool, nil:
 		return t
 	default:
 		b, _ := json.Marshal(t)
-		if len(b) > 120 {
-			b = b[:120]
-		}
-		return string(b)
+		return cut(string(b), 120)
 	}
 }
 

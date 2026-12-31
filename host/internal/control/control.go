@@ -243,24 +243,38 @@ func (s *Server) deviceConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "set, get or test_sound is required")
 		return
 	}
+	if body.TestSound != nil && len(body.Set)+len(body.Get) > 0 {
+		writeErr(w, http.StatusBadRequest, "send test_sound on its own")
+		return
+	}
 	devs := s.Hub.Devices(id)
 	if len(devs) == 0 {
 		writeErr(w, http.StatusNotFound, "device "+id+" not connected")
 		return
 	}
-	msg := map[string]any{"t": "config"}
-	if len(body.Set) > 0 {
-		msg["set"] = body.Set
-	}
-	if len(body.Get) > 0 {
-		msg["get"] = body.Get
-	}
-	if body.TestSound != nil {
-		msg = map[string]any{"t": "config", "test_sound": *body.TestSound}
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	reply, err := devs[0].Request(ctx, msg)
+	ask := func(msg map[string]any) (map[string]any, error) {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return devs[0].Request(ctx, msg)
+	}
+	// Set and get go one after the other: firmware up to 0.4.0 ignores set beside get.
+	var reply map[string]any
+	var err error
+	if body.TestSound != nil {
+		reply, err = ask(map[string]any{"t": "config", "test_sound": *body.TestSound})
+	}
+	if len(body.Set) > 0 {
+		if err := protocol.RestoreSet(body.Set, ask); err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		reply, err = ask(map[string]any{"t": "config", "set": body.Set})
+	}
+	if len(body.Get) > 0 && err == nil && reply["t"] != "err" {
+		reply, err = protocol.ReadConfig(body.Get, ask)
+	}
 	if err != nil {
 		writeErr(w, http.StatusGatewayTimeout, err.Error())
 		return
@@ -286,6 +300,10 @@ func (s *Server) notify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.T = "notify"
+	if _, err := protocol.Encode(body.Notify); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	sendResult(w, s.Hub.Send(body.Dev, body.Notify), body.Dev)
 }
 
@@ -303,6 +321,10 @@ func (s *Server) mood(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.T = "mood"
+	if _, err := protocol.Encode(body.Mood); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	sendResult(w, s.Hub.Send(body.Dev, body.Mood), body.Dev)
 }
 

@@ -29,6 +29,17 @@ std::string json_text(JsonVariantConst v)
     return v.is<const char *>() ? std::string(v.as<const char *>()) : std::string();
 }
 
+std::string cut_text(std::string s, size_t max)
+{
+    if (s.size() > max) {
+        while (max > 0 && (static_cast<unsigned char>(s[max]) & 0xC0) == 0x80) {
+            max--; // inside a character
+        }
+        s.resize(max);
+    }
+    return s;
+}
+
 std::string coord(double v)
 {
     char buf[24];

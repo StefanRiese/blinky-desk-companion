@@ -82,6 +82,8 @@ private:
         Origin origin;
         uint32_t ts;
         uint32_t ttl;
+        mutable bool stale = false;
+        bool is_stale(uint32_t now) const;
     };
     Item item(const Entry &e, uint32_t now) const;
     bool put_locked(std::string_view key, Value &&value, Origin origin, uint32_t ttl_ms, uint32_t now);

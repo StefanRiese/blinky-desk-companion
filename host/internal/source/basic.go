@@ -91,21 +91,21 @@ func (w *Weather) Fetch(ctx context.Context, raw json.RawMessage) (Result, error
 	q.Set("timezone", "auto")
 	var r struct {
 		Current struct {
-			Temp  float64 `json:"temperature_2m"`
-			Feels float64 `json:"apparent_temperature"`
-			Hum   float64 `json:"relative_humidity_2m"`
-			Code  int     `json:"weather_code"`
-			Wind  float64 `json:"wind_speed_10m"`
-			IsDay int     `json:"is_day"`
+			Temp  *float64 `json:"temperature_2m"`
+			Feels *float64 `json:"apparent_temperature"`
+			Hum   *float64 `json:"relative_humidity_2m"`
+			Code  *int     `json:"weather_code"`
+			Wind  *float64 `json:"wind_speed_10m"`
+			IsDay *int     `json:"is_day"`
 		} `json:"current"`
 		Minutely15 struct {
 			Precipitation []*float64 `json:"precipitation"`
 		} `json:"minutely_15"`
 		Daily struct {
 			Time    []string   `json:"time"`
-			Code    []int      `json:"weather_code"`
-			Max     []float64  `json:"temperature_2m_max"`
-			Min     []float64  `json:"temperature_2m_min"`
+			Code    []*int     `json:"weather_code"`
+			Max     []*float64 `json:"temperature_2m_max"`
+			Min     []*float64 `json:"temperature_2m_min"`
 			Pop     []*float64 `json:"precipitation_probability_max"`
 			Sunrise []string   `json:"sunrise"`
 			Sunset  []string   `json:"sunset"`
@@ -114,10 +114,16 @@ func (w *Weather) Fetch(ctx context.Context, raw json.RawMessage) (Result, error
 	if err := w.Client.GetJSON(ctx, base+"/v1/forecast?"+q.Encode(), nil, &r); err != nil {
 		return Result{}, err
 	}
+	if r.Current.Temp == nil || r.Current.Code == nil {
+		return Result{}, errors.New("no current weather in the answer")
+	}
 	msg := &protocol.Weather{T: "weather", Now: protocol.WeatherNow{
-		Temp: round1(r.Current.Temp), Feels: round1(r.Current.Feels), Hum: round1(r.Current.Hum),
-		Code: r.Current.Code, Wind: round1(r.Current.Wind), IsDay: r.Current.IsDay,
+		Temp: round1(*r.Current.Temp), Feels: rounded(r.Current.Feels), Hum: rounded(r.Current.Hum),
+		Code: *r.Current.Code, Wind: rounded(r.Current.Wind), IsDay: 1,
 	}}
+	if r.Current.IsDay != nil {
+		msg.Now.IsDay = *r.Current.IsDay
+	}
 	for _, v := range r.Minutely15.Precipitation {
 		f := 0.0
 		if v != nil {
@@ -132,13 +138,13 @@ func (w *Weather) Fetch(ctx context.Context, raw json.RawMessage) (Result, error
 			day.Code = d.Code[i]
 		}
 		if i < len(d.Min) {
-			day.Min = round1(d.Min[i])
+			day.Min = rounded(d.Min[i])
 		}
 		if i < len(d.Max) {
-			day.Max = round1(d.Max[i])
+			day.Max = rounded(d.Max[i])
 		}
 		if i < len(d.Pop) && d.Pop[i] != nil {
-			day.Pop = int(*d.Pop[i])
+			day.Pop = new(int(*d.Pop[i]))
 		}
 		if i < len(d.Sunrise) {
 			day.Sunrise = clockPart(d.Sunrise[i])
@@ -149,6 +155,14 @@ func (w *Weather) Fetch(ctx context.Context, raw json.RawMessage) (Result, error
 		msg.Days = append(msg.Days, day)
 	}
 	return Result{Weather: msg}, nil
+}
+
+// rounded is round1 for a value that may be missing.
+func rounded(f *float64) *float64 {
+	if f == nil {
+		return nil
+	}
+	return new(round1(*f))
 }
 
 // clockPart turns "2026-10-25T07:12" into "07:12".
@@ -204,10 +218,10 @@ func (a *AQI) Fetch(ctx context.Context, raw json.RawMessage) (Result, error) {
 	if err := a.Client.GetJSON(ctx, base+"/v1/air-quality?"+q.Encode(), nil, &r); err != nil {
 		return Result{}, err
 	}
-	data := map[string]any{}
-	if r.Current.Index != nil {
-		data["index"] = int(*r.Current.Index)
+	if r.Current.Index == nil {
+		return Result{}, errors.New("no air quality index in the answer")
 	}
+	data := map[string]any{"index": int(*r.Current.Index)}
 	if r.Current.PM25 != nil {
 		data["pm25"] = round1(*r.Current.PM25)
 	}

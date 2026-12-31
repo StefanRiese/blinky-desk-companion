@@ -455,3 +455,11 @@ TEST_CASE("host:port and link descriptions")
     n.usb.on_line(R"({"t":"hello","v":1,"dev":"d","role":"setup"})", 9000);
     CHECK(core::describe(n.usb) == "setup page");
 }
+
+TEST_CASE("cut_text doesn't split a character")
+{
+    CHECK(core::cut_text("Düssel", 2) == "D");
+    CHECK(core::cut_text("Düssel", 3) == "Dü");
+    CHECK(core::cut_text("ab", 5) == "ab");
+    CHECK(core::cut_text("€", 2).empty());
+}

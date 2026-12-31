@@ -133,6 +133,9 @@ func (c *client) allValues(dev string) (map[string]any, deviceInfo, error) {
 	if values == nil {
 		return nil, info, errors.New("device sent no settings")
 	}
+	if long, ok := reply["too_long"]; ok {
+		fmt.Fprintf(os.Stderr, "left out, too long to read over the link: %v\n", long)
+	}
 	return values, info, nil
 }
 

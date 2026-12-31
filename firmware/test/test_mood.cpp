@@ -215,3 +215,15 @@ TEST_CASE("speaker_level: sound.volume to the synth's volume")
     CHECK(core::speaker_level(150) == 1.0);
     CHECK(core::speaker_level(-5) == 0.0);
 }
+
+TEST_CASE("MoodEngine: a mood that is over doesn't come back 25 days later")
+{
+    Engine e;
+    e.engine.react("happy", "boop", 1500, e.ms);
+    e.engine.set_override("sad", 5000, e.ms);
+    CHECK(e.eval().name == "happy");
+    e.ms += 6000;
+    CHECK(e.eval().name == "neutral");
+    e.ms += 26u * 86'400'000u;
+    CHECK(e.eval().name == "neutral");
+}

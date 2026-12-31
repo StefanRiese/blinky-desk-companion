@@ -407,7 +407,7 @@ async function openDevice(id) {
     for (const e of s.schema) {
       if (!(e.key in s.values)) s.values[e.key] = fromDef(e);
     }
-    view = { dev: id, schema: s.schema, loaded: s.values, values: clone(s.values), bad: new Set() };
+    view = { dev: id, schema: s.schema, tooLong: s.too_long || [], loaded: s.values, values: clone(s.values), bad: new Set() };
     renderDevice();
   } catch (e) {
     if (view.dev !== id) return;
@@ -454,6 +454,8 @@ function renderDevice() {
       el("div", { class: "content" },
         el("section", { class: "card", "aria-label": "Firmware" }, el("h2", {}, "Firmware"), el("div", { id: "fwbox" })),
         settingsFileCard(),
+        view.tooLong.length ? el("div", { class: "banner" }, "Too long to edit from here: " +
+          view.tooLong.join(", ") + ". Use the Blinky's own web page.") : null,
         groups.map(section))));
   renderLive();
   renderSavebar();

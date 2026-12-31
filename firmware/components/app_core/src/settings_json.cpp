@@ -1,5 +1,9 @@
 #include "app_core/settings_json.h"
 
+#include "app_core/mask.h"
+
+#include <algorithm>
+
 namespace core {
 namespace {
 
@@ -41,7 +45,7 @@ void add_setting(JsonObject values, const Setting &s, const Settings &settings)
         JsonDocument tmp;
         const std::string v = settings.get(s.key);
         if (deserializeJson(tmp, v) == DeserializationError::Ok) {
-            values[key] = tmp.as<JsonVariantConst>();
+            mask_json(tmp.as<JsonVariantConst>(), values[key].to<JsonVariant>()); // tokens in the sources
         } else {
             values[key] = v;
         }
@@ -53,6 +57,13 @@ void add_setting(JsonObject values, const Setting &s, const Settings &settings)
         values[key] = settings.shown(s.key);
         break;
     }
+}
+
+// matches: want is "*", the setting's key, or a prefix of it such as "wifi".
+bool matches(const Setting &s, std::string_view want)
+{
+    return want == "*" || s.key == want ||
+           (s.key.size() > want.size() && s.key.starts_with(want) && s.key[want.size()] == '.');
 }
 
 void add_schema(JsonObject o, const Setting &s)
@@ -80,12 +91,35 @@ void add_schema(JsonObject o, const Setting &s)
 void settings_values(JsonObject values, const Settings &settings, std::string_view want)
 {
     for (const Setting &s : registry()) {
-        const bool prefix = s.key.size() > want.size() && s.key.substr(0, want.size()) == want &&
-                            s.key[want.size()] == '.';
-        if (want == "*" || s.key == want || prefix) {
+        if (matches(s, want)) {
             add_setting(values, s, settings);
         }
     }
+}
+
+size_t settings_values_page(JsonObject values, const Settings &settings, const std::vector<std::string> &want,
+                            size_t from, size_t budget, std::vector<std::string> &too_long)
+{
+    const auto all = registry();
+    size_t used = 0;
+    for (size_t i = from; i < all.size(); i++) {
+        if (std::none_of(want.begin(), want.end(), [&](const std::string &w) { return matches(all[i], w); })) {
+            continue;
+        }
+        JsonDocument one;
+        add_setting(one.to<JsonObject>(), all[i], settings);
+        const size_t n = measureJson(one); // its braces make up for the comma
+        if (n > budget) {
+            too_long.emplace_back(all[i].key);
+            continue;
+        }
+        if (used + n > budget) {
+            return i;
+        }
+        values[std::string(all[i].key)] = one[std::string(all[i].key)];
+        used += n;
+    }
+    return 0;
 }
 
 void settings_schema(JsonArray out)

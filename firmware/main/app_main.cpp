@@ -207,6 +207,7 @@ struct Blinky {
 
     ui::App *app = nullptr; // LVGL task only
     bool tcp_was_ready = false;
+    bool testing = false;
     int test_volume = 0;     // the chime of a "Test" button (LVGL task) …
     uint32_t test_until = 0; // … plays until then
 
@@ -290,6 +291,7 @@ core::HostLink::Hooks Blinky::link_hooks(core::HostLink *self, void (*send)(std:
 // button. Saving sound.volume plays nothing.
 void Blinky::test_sound(int volume)
 {
+    testing = true;
     test_volume = volume;
     test_until = now_ms() + 400;
 }
@@ -497,7 +499,9 @@ void Blinky::poll()
     tcp.set_web(web, now);
     router.set_device_net(net::internet());
     if (app != nullptr) {
-        if (static_cast<int32_t>(test_until - now) > 0) {
+        // Forgotten once it is over: 25 days later the comparison would turn around.
+        testing = testing && static_cast<int32_t>(test_until - now) > 0;
+        if (testing) {
             audio::play(core::Tune::Notify, test_volume);
         } else {
             audio::play(app->tune(), static_cast<int>(settings.number("sound.volume")));

@@ -106,6 +106,7 @@ fetches what the device subscribes to (see [host plan](../host/PLAN.md#session-f
 {"t":"config","id":3,"set":{"wifi.ssid":"Home","wifi.pass":"…","loc.lat":51.2,"loc.lon":6.8,
  "tcp.host":"buddy.lan","ui.brightness":180}}
 {"t":"config","id":4,"get":["*"]}                    // secrets come back masked
+{"t":"config","id":4,"get":["*"],"from":14}          // the values that didn't fit the first reply
 {"t":"config","id":5,"schema_from":0}                // the settings schema, one page at a time
 {"t":"config","id":6,"test_sound":80}                // play the chime once at 80 %, save nothing
 {"t":"ota","id":20,"begin":{"size":1978400,"sha256":"…","version":"0.2.0"}}   // firmware update
@@ -138,7 +139,9 @@ the device prepares the other app partition and acks. Then numbered `data` block
 to 1024 bytes (Base64), each acked before the next; a block out of order is an `err`. If no reply comes within
 10 s, the host sends the same block again, up to 3 times in all. The device acks the block it
 stored last again without writing it twice; firmware up to 0.3.1 answers `expected block N+1`
-instead, which the host then takes as the ack. `end`
+instead, which the host then takes as the ack. `end` is sent again in the same way and the
+device acks it again. If no ack of `end` arrives at all, or firmware up to 0.4.0 answers the
+second one with an `err`, the update may still be in: the host waits for the next hello. `end`
 checks the size, the SHA-256 and the image, makes it the app to boot, acks, and restarts
 about half a second later. The new app marks itself valid after 30 s, before it says
 hello, so a hello with the new `fw` (about 30 s after the restart) means the update is kept. If the new app crashes,
@@ -153,8 +156,23 @@ its form without knowing the firmware version. The device answers with as many e
 as fit in one line, starting at that index: `{key, type, def, min?, max?, choices?,
 secret?}` with type `bool`, `int`, `float`, `string`, `enum`, `json` or `color` (`#RRGGBB`;
 its `choices` are presets, any colour is allowed), and the default as text. `next` is the index to ask for next; it is missing on the last page. A device too old
-for this does not answer. A `get` for many keys can also be longer than one line, so editors
-ask for the values group by group (`wifi`, `ui`, …).
+for this does not answer.
+
+The values for a `get` can also be longer than one line. The device then sends as many as fit
+and `next`; the same `get` with `from` set to it gives the rest. A single value too long for
+a line is left out and named in `too_long` (a list); it can only be read on the device's own
+web page. Firmware up to 0.4.0 has neither and sends a line that is too long, so hosts still
+ask group by group (`wifi`, `ui`, …). With `set` and `get` in one message, the device sets
+first and answers with the values as they are then (or with `err`); firmware up to 0.4.0
+ignores the `set`.
+
+Secrets are masked as `***`, also inside `sources`: values of keys such as `token` or
+`PRIVATE-TOKEN`, all `headers` except harmless ones such as `Accept`, and passwords and tokens
+inside URLs. An editor sends `***` back for what it doesn't change, and the device keeps the
+stored secret. In `sources` it finds it by `sid` (or by the place in the list, if the source was
+renamed). When the source's `url` now goes to another scheme, host or port, or there is no
+stored secret, the whole `set` is refused with `bad_value`. Firmware up to 0.4.0 shows the
+secrets inside `sources` and would store the `***`, so `buddy-link` masks and restores them, too.
 
 Weather codes follow WMO codes (as used by Open-Meteo). Units: °C, %, km/h, mm, hPa, ppm.
 They are always metric on the wire; the device converts for display (`units.*` settings).
@@ -212,4 +230,5 @@ Everything else uses the subscription id as prefix. Suggested ids: `sys`, `pve`,
 
 ## 6. Examples
 `protocol/examples/*.ndjson` contain golden message sequences used by both the firmware
-(native tests) and host (`go test`) test suites.
+(native tests) and host (`go test`) test suites. `mask.ndjson` lists what is masked in
+settings and when a stored secret is put back; it is no message sequence.

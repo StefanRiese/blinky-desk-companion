@@ -67,26 +67,30 @@ public:
     std::string shown(std::string_view key) const;
 
     // set validates and stores one value; returns an error message, or nullopt on success.
-    // Setting a secret to "***" keeps the stored secret (editors send back what they got).
+    // Setting a secret to "***" keeps the stored secret (editors send back what they got),
+    // also inside "sources".
     std::optional<std::string> set(std::string_view key, std::string_view value);
 
     // set_many stores several values at once, or none of them if one is invalid (the error
-    // names the first bad key). Used for config messages from a host or the setup page.
+    // names the first bad key) or the storage fails. Used for config messages from a host or the setup page.
     // A changed location.name/lat/lon/tz turns location.auto off unless it is set too.
     std::optional<std::string> set_many(const std::vector<std::pair<std::string, std::string>> &values);
 
-    // reset removes a value, so its default applies again.
-    void reset(std::string_view key);
+    // reset removes a value, so its default applies again. Returns an error if that can't be
+    // saved.
+    std::optional<std::string> reset(std::string_view key);
 
 private:
     std::string get_locked(std::string_view key) const;
     std::optional<std::string> validate(const Setting &s, std::string_view value) const;
     std::optional<std::string> check(std::string_view key, std::string_view value, bool &keep) const;
-    void save_locked();
+    // save_locked stores values_, or goes back to before if that fails.
+    using Values = std::map<std::string, std::string, std::less<>>;
+    std::optional<std::string> save_locked(Values before);
 
     Storage &storage_;
     mutable std::mutex mu_;
-    std::map<std::string, std::string, std::less<>> values_;
+    Values values_;
 };
 
 // Encoding of the stored block: one "key=value" per line, with \\ and \n escaped.

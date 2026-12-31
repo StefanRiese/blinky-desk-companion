@@ -1,7 +1,8 @@
 // OtaReceiver takes a firmware update from a host, as "ota" messages over a host link
 // (protocol/PROTOCOL.md): begin (size, SHA-256, version), numbered Base64 blocks, end. It
 // checks the order, the size and the SHA-256 and writes through hooks (esp_ota_* on the
-// device, a buffer in tests). The last block sent again (its ack was lost) is only acked.
+// device, a buffer in tests). The last block or the end sent again (the ack was lost) is
+// only acked.
 // After end the firmware restarts into the new app; if that doesn't start, the bootloader
 // rolls back. Mirrors the emulator (host/internal/sim/ota.go).
 #pragma once

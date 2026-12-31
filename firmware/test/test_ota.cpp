@@ -123,6 +123,9 @@ TEST_CASE("OtaReceiver: the last block sent again is acked and not written twice
     CHECK(block(6, 0, first).find("expected block 2") != std::string::npos); // older ones are refused
     CHECK(block(7, 1, second) == R"({"t":"ack","id":7})");
     CHECK(f.in(R"({"t":"ota","id":8,"end":true})") == R"({"t":"ack","id":8})");
+    f.finished = false;
+    CHECK(f.in(R"({"t":"ota","id":9,"end":true})") == R"({"t":"ack","id":9})"); // the ack of end was lost
+    CHECK_FALSE(f.finished); // not done twice
     CHECK(f.written == first + second);
 }
 

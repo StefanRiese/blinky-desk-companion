@@ -517,3 +517,37 @@ TEST_CASE("HostLink sends the device's readings while it serves a host")
     r.link.send_sensor(std::nullopt, std::nullopt, std::nullopt);
     CHECK(r.take().empty()); // nothing to send
 }
+
+TEST_CASE("HostLink: set and get in one message, and values that don't fit one line")
+{
+    Rig r;
+    r.link.up(1000);
+    r.in(kHostHello);
+    r.take();
+    r.in(R"({"t":"config","id":1,"set":{"units.temp":"F"},"get":["units.temp"]})");
+    CHECK(r.take() == std::vector<std::string>{R"({"t":"config","id":1,"values":{"units.temp":"F"}})"});
+    CHECK(r.changed == std::vector<std::string>{"units.temp"});
+    r.in(R"({"t":"config","id":2,"set":{"units.temp":"K"},"get":["units.temp"]})");
+    CHECK(r.take()[0].find("bad_value") != std::string::npos);
+
+    r.settings.set("location.name", std::string(1500, 'x'));
+    size_t seen = 0, from = 0, lines = 0;
+    do {
+        r.in(R"({"t":"config","id":3,"get":["*"],"from":)" + std::to_string(from) + "}");
+        const auto out = r.take();
+        REQUIRE(out.size() == 1);
+        CHECK(out[0].size() <= proto::kMaxLine);
+        JsonDocument d;
+        deserializeJson(d, out[0]);
+        seen += d["values"].size();
+        CHECK(d["too_long"].isNull());
+        from = d["next"] | 0u;
+        lines++;
+    } while (from != 0 && lines < 10);
+    CHECK(lines >= 2);
+    CHECK(seen == core::registry().size());
+
+    r.settings.set("location.name", std::string(3000, 'x'));
+    r.in(R"({"t":"config","id":4,"get":["location.name"]})");
+    CHECK(r.take() == std::vector<std::string>{R"({"t":"config","id":4,"values":{},"too_long":["location.name"]})"});
+}

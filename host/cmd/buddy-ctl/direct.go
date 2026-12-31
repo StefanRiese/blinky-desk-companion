@@ -7,12 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/config"
+	"github.com/StefanRiese/blinky-desk-companion/host/internal/protocol"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/setupclient"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/transport/serial"
 )
@@ -95,17 +97,29 @@ func (d *direct) request(dev string, body map[string]any) (map[string]any, devic
 		}
 		found = true
 		info = deviceInfo{Dev: c.Hello.Dev, Board: c.Hello.Board, FW: c.Hello.FW}
-		msg := map[string]any{"t": "config"}
-		for k, v := range body {
-			msg[k] = v
+		ask := func(msg map[string]any) (map[string]any, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			return c.Request(ctx, msg)
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
 		var err error
-		reply, err = c.Request(ctx, msg)
+		if get, ok := body["get"].([]string); ok {
+			reply, err = protocol.ReadConfig(get, ask)
+		} else {
+			msg := map[string]any{"t": "config"}
+			maps.Copy(msg, body)
+			if set, ok := body["set"].(map[string]any); ok {
+				if err := protocol.RestoreSet(set, ask); err != nil {
+					return true, err
+				}
+			}
+			reply, err = ask(msg)
+		}
 		if err != nil {
 			return true, fmt.Errorf("%s on %s: %w", c.Hello.Dev, port, err)
 		}
+		// Firmware up to 0.4.0 doesn't mask the tokens inside the sources.
+		reply, _ = protocol.MaskValue(reply).(map[string]any)
 		return true, nil
 	})
 	if !found && err == nil {

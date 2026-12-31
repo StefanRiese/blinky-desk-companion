@@ -18,6 +18,12 @@ namespace core {
 // to values.
 void settings_values(JsonObject values, const Settings &settings, std::string_view want);
 
+// settings_values_page adds the settings matching one of want, from registry index from on,
+// as many as fit in budget bytes of JSON. Returns the index to go on at, or 0 when that was
+// all. A setting too long for budget is left out and named in too_long.
+size_t settings_values_page(JsonObject values, const Settings &settings, const std::vector<std::string> &want,
+                            size_t from, size_t budget, std::vector<std::string> &too_long);
+
 // settings_schema lists the registry: {key, type, def, min?, max?, choices?, secret?} each.
 void settings_schema(JsonArray out);
 

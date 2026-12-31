@@ -17,6 +17,7 @@ import (
 // "restarts" (says hello again).
 type otaState struct {
 	active  bool
+	done    bool // the image is in; end sent again (our ack was lost) is acked again
 	size    int
 	sha     string
 	nextSeq int
@@ -51,6 +52,9 @@ func (d *Device) handleOTA(e protocol.Envelope, reply func(any)) {
 		*o = otaState{active: true, size: m.Begin.Size, sha: m.Begin.SHA256}
 		d.mu.Unlock()
 		d.logf("sys", "update: %d bytes, version %s", m.Begin.Size, m.Begin.Version)
+		ok()
+	case m.End && o.done:
+		d.mu.Unlock()
 		ok()
 	case !o.active:
 		d.mu.Unlock()
@@ -94,6 +98,7 @@ func (d *Device) handleOTA(e protocol.Envelope, reply func(any)) {
 			if err = d.nvs.Set("fw", info.Version); err == nil {
 				err = d.nvs.Save()
 			}
+			o.done = err == nil
 			d.mu.Unlock()
 			if err != nil {
 				fail("cannot store the new version: " + err.Error())

@@ -3,11 +3,15 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/events"
+	"github.com/StefanRiese/blinky-desk-companion/host/internal/fetch"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/hub"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/protocol"
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/source"
@@ -299,4 +303,73 @@ func TestHelloAfterBurstTimeRestarts(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	d.send(hello("")) // the device restarted: a fresh session state and a new answer
 	d.expect("hello")
+}
+
+// A connection that never says hello (a port scanner, junk) is closed.
+func TestNoHelloCloses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := net.Pipe()
+		defer b.Close()
+		s := New(a, Options{Transport: "tcp", Addr: "pipe", Registry: source.NewRegistryWith(fakeSrc{}), Hub: hub.New(events.NewBus())})
+		done := make(chan error, 1)
+		go func() { done <- s.Serve(t.Context()); a.Close() }()
+		go io.Copy(io.Discard, b)
+		go func() {
+			for { // pings alone don't keep it open
+				if _, err := b.Write([]byte("{\"t\":\"ping\"}\n")); err != nil {
+					return
+				}
+				time.Sleep(time.Second)
+			}
+		}()
+		select {
+		case err := <-done:
+			if !errors.Is(err, errNoHello) {
+				t.Errorf("closed with %v", err)
+			}
+		case <-time.After(SilenceLimit + time.Minute):
+			t.Error("still open")
+		}
+	})
+}
+
+// ctxSrc records whether its fetches were limited (see fetch.Limited).
+type ctxSrc struct{ fakeSrc }
+
+func (ctxSrc) Name() string { return "http" }
+func (ctxSrc) Fetch(ctx context.Context, _ json.RawMessage) (source.Result, error) {
+	return source.Result{Data: map[string]any{"limited": fetch.IsLimited(ctx)}}, nil
+}
+
+func TestHTTPSourceLimitedWithoutToken(t *testing.T) {
+	for _, c := range []struct {
+		transport, addr, token string
+		want                   bool
+	}{
+		{"tcp", "192.0.2.7:4000", "", true},
+		{"tcp", "192.0.2.7:4000", "s3cret", false},
+		{"tcp", "127.0.0.1:4000", "", false}, // the emulator on this computer
+		{"serial", "/dev/ttyACM0", "", false},
+	} {
+		a, b := net.Pipe()
+		s := New(a, Options{Transport: c.transport, Addr: c.addr, Token: c.token,
+			Registry: source.NewRegistryWith(ctxSrc{}), Hub: hub.New(events.NewBus())})
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() { s.Serve(ctx); a.Close() }()
+		d := newDevice(t, b)
+		if c.transport == "serial" {
+			d.expect("hello")
+		}
+		d.send(hello(c.token))
+		d.expect("hello")
+		d.send(protocol.Sub{T: "sub", ID: new(1), SID: "x", Src: "http"})
+		d.expect("ack")
+		var data protocol.Data
+		d.expect("data").As(&data)
+		if data.KV["x.limited"] != c.want {
+			t.Errorf("%+v: limited %v", c, data.KV["x.limited"])
+		}
+		cancel()
+		b.Close()
+	}
 }

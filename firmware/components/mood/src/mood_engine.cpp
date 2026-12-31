@@ -33,6 +33,7 @@ Mood MoodEngine::evaluate(const Context &ctx, uint32_t now) const
 {
     {
         std::lock_guard lock(mu_);
+        const bool overridden = override_.active(now); // first, so that it ends in time
         if (reaction_.active(now)) {
             return reaction_.mood;
         }
@@ -42,7 +43,7 @@ Mood MoodEngine::evaluate(const Context &ctx, uint32_t now) const
         if (ctx.countdown_ringing) {
             return {"surprised", "countdown done"};
         }
-        if (override_.active(now)) {
+        if (overridden) {
             return override_.mood;
         }
     }

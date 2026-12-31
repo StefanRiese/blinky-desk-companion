@@ -11,6 +11,7 @@
 #include <ArduinoJson.h>
 
 #include "app_core/alarm_clock.h"
+#include "app_core/mask.h"
 #include "app_core/pages.h"
 
 namespace core {
@@ -184,6 +185,9 @@ Settings::Settings(Storage &storage) : storage_(storage)
     if (const auto block = storage_.load()) {
         values_ = decode_block(*block);
     }
+    if (const auto it = values_.find("dev"); it != values_.end() && it->second.empty()) {
+        values_.erase(it); // firmware up to 0.4.0 accepted it; hosts refuse a device without a name
+    }
     // Saved before location.auto existed: a location set by hand stays as it is.
     const bool set_by_hand = std::any_of(kLocationKeys.begin(), kLocationKeys.end(),
                                          [&](std::string_view k) { return values_.contains(k); });
@@ -281,6 +285,9 @@ std::optional<std::string> Settings::validate(const Setting &s, std::string_view
         break;
     }
     case Type::String:
+        if (key == "dev" && value.empty()) {
+            return "dev must not be empty";
+        }
         break;
     case Type::Color:
         if (value.size() != 7 || value[0] != '#' ||
@@ -317,50 +324,64 @@ std::optional<std::string> Settings::set(std::string_view key, std::string_view 
 
 std::optional<std::string> Settings::set_many(const std::vector<std::pair<std::string, std::string>> &values)
 {
-    std::vector<const std::pair<std::string, std::string> *> store;
+    std::vector<std::pair<std::string, std::string>> store;
     for (const auto &kv : values) {
         bool keep = false;
         if (auto err = check(kv.first, kv.second, keep)) {
             return err;
         }
         if (!keep) {
-            store.push_back(&kv);
+            store.push_back(kv);
         }
     }
     if (store.empty()) {
         return std::nullopt;
     }
     std::lock_guard lock(mu_);
+    for (auto &[key, value] : store) {
+        if (key == "sources") { // its tokens may have come back masked, too
+            if (auto err = restore_sources(value, get_locked(key))) {
+                return err;
+            }
+        }
+    }
     // Changing the location by hand ends the lookup by IP address, unless location.auto is
     // set in the same call (the found location is stored that way).
     bool by_hand = false, auto_given = false;
-    for (const auto *kv : store) {
-        auto_given = auto_given || kv->first == "location.auto";
-        const bool location = std::find(kLocationKeys.begin(), kLocationKeys.end(), kv->first) != kLocationKeys.end();
-        by_hand = by_hand || (location && get_locked(kv->first) != kv->second);
+    for (const auto &[key, value] : store) {
+        auto_given = auto_given || key == "location.auto";
+        const bool location = std::find(kLocationKeys.begin(), kLocationKeys.end(), key) != kLocationKeys.end();
+        by_hand = by_hand || (location && get_locked(key) != value);
     }
-    for (const auto *kv : store) {
-        values_[kv->first] = kv->second;
+    auto before = values_;
+    for (auto &[key, value] : store) {
+        values_[key] = std::move(value);
     }
     if (by_hand && !auto_given) {
         values_["location.auto"] = "false";
     }
-    save_locked();
-    return std::nullopt;
+    return save_locked(std::move(before));
 }
 
-void Settings::reset(std::string_view key)
+std::optional<std::string> Settings::reset(std::string_view key)
 {
     std::lock_guard lock(mu_);
-    if (auto it = values_.find(key); it != values_.end()) {
-        values_.erase(it);
-        save_locked();
+    const auto it = values_.find(key);
+    if (it == values_.end()) {
+        return std::nullopt;
     }
+    auto before = values_;
+    values_.erase(it);
+    return save_locked(std::move(before));
 }
 
-void Settings::save_locked()
+std::optional<std::string> Settings::save_locked(Values before)
 {
-    storage_.save(encode_block(values_));
+    if (storage_.save(encode_block(values_))) {
+        return std::nullopt;
+    }
+    values_ = std::move(before); // as after a restart
+    return "the settings could not be saved (storage full?)";
 }
 
 } // namespace core

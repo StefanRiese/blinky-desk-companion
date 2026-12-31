@@ -326,7 +326,8 @@ Related projects and what we take from them:
 - **USB-CDC reset:** opening the port may toggle DTR/RTS and reset the board. Seen on the
   AMOLED-1.75 (ESP32-S3 USB-Serial-JTAG, 2026-10-29): every log taken on Linux started with a
   fresh boot. Open the port without changing DTR/RTS where the OS allows it.
-- **TCP security:** plain TCP on the LAN, protected by an optional token. Because the device
+- **TCP security:** plain TCP on the LAN, protected by an optional token. Without it, a device's
+  `http` source can't reach services on the host computer itself. Because the device
   sends API tokens inside `sub` params, use read-only tokens, prefer serial on untrusted
   networks, and add TLS (device → `buddy-link`) once host-only sources with secrets are used over TCP.
 - **Secrets on the device:** tokens live in encrypted NVS and are masked in every editor and

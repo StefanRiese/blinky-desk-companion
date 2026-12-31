@@ -40,12 +40,12 @@ func Sources(now func() time.Time) []source.Source {
 			return source.Result{Weather: &protocol.Weather{
 				T:          "weather",
 				TTL:        2700,
-				Now:        protocol.WeatherNow{Temp: 11.5, Feels: 9.8, Hum: 78, Code: 61, Wind: 14, IsDay: 1},
+				Now:        protocol.WeatherNow{Temp: 11.5, Feels: new(9.8), Hum: new(78.0), Code: 61, Wind: new(14.0), IsDay: 1},
 				RainNext2h: []float64{0, 0, 0.2, 0.8, 1.1, 0.4, 0, 0},
 				Days: []protocol.WeatherDay{
-					{D: day, Min: 6, Max: 13, Code: 61, Pop: 80, Sunrise: "07:12", Sunset: "17:21"},
-					{D: now().AddDate(0, 0, 1).Format("2006-01-02"), Min: 5, Max: 12, Code: 3, Pop: 30, Sunrise: "07:14", Sunset: "17:19"},
-					{D: now().AddDate(0, 0, 2).Format("2006-01-02"), Min: 4, Max: 14, Code: 1, Pop: 10, Sunrise: "07:16", Sunset: "17:17"},
+					{D: day, Min: new(6.0), Max: new(13.0), Code: new(61), Pop: new(80), Sunrise: "07:12", Sunset: "17:21"},
+					{D: now().AddDate(0, 0, 1).Format("2006-01-02"), Min: new(5.0), Max: new(12.0), Code: new(3), Pop: new(30), Sunrise: "07:14", Sunset: "17:19"},
+					{D: now().AddDate(0, 0, 2).Format("2006-01-02"), Min: new(4.0), Max: new(14.0), Code: new(1), Pop: new(10), Sunrise: "07:16", Sunset: "17:17"},
 				},
 			}}
 		}},

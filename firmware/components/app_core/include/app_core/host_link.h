@@ -118,6 +118,7 @@ private:
     Sub *find(std::string_view sid);
     void handle_hello(JsonVariantConst m, uint32_t now);
     void handle_config(JsonVariantConst m, uint32_t now);
+    void send_values(JsonVariantConst m, std::optional<int> id, uint32_t now); // answers config get
     void handle_result(JsonVariantConst m, std::string_view type);
     void mark_ok(std::string_view src_or_sid, bool by_src);
 

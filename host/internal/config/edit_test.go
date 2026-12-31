@@ -88,3 +88,12 @@ func TestGUINeedsPassword(t *testing.T) {
 		t.Errorf("%v %+v", err, cfg.Masked().GUI)
 	}
 }
+
+// From the web UI, ${file:…} would show any file that buddy-link can read.
+func TestEditRefusesReferences(t *testing.T) {
+	for _, v := range []string{"${file:/etc/passwd}", "${env:HOME}"} {
+		if _, err := Edit(nil, map[string]any{"tcp.listen": v}); err == nil {
+			t.Errorf("%s accepted", v)
+		}
+	}
+}

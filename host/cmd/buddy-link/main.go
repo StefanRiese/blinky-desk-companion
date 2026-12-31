@@ -305,7 +305,13 @@ func run(cfg config.Config, l *links, trayOpts *tray.Options, openGUI bool) erro
 	start(func() error { return srv.ListenAndServe(ctx, cfg.Control.Listen) })
 	start(func() error { srv.WatchReleases(ctx); return nil }) // update offers, also for the tray
 	if cfg.GUI.Listen != "" {
-		start(func() error { return srv.ListenAndServeLAN(ctx, cfg.GUI.Listen) })
+		start(func() error {
+			// An address in use must not stop the rest: the setting is changed in the web UI.
+			if err := srv.ListenAndServeLAN(ctx, cfg.GUI.Listen); err != nil {
+				slog.Error("web UI for the network not started", "gui.listen", cfg.GUI.Listen, "err", err)
+			}
+			return nil
+		})
 	}
 	start(func() error { watchInternet(ctx, client, h); return nil })
 	uiURL := control.LoginURL(cfg.Control.Listen, token)

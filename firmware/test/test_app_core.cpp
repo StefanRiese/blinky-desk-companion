@@ -1,7 +1,14 @@
 #include <doctest/doctest.h>
 
+#include <fstream>
+#include <string>
+
+#include <ArduinoJson.h>
+
 #include "app_core/data_store.h"
+#include "app_core/mask.h"
 #include "app_core/settings.h"
+#include "app_core/settings_json.h"
 #include "app_core/units.h"
 
 using core::Origin;
@@ -171,4 +178,91 @@ TEST_CASE("Units convert only for display")
     CHECK(u.rain_amount(25.4) == "1.00 in");
     u.wind = "ms";
     CHECK(u.wind_speed(36) == "10.0 m/s");
+}
+
+TEST_CASE("DataStore: a stale value stays stale when the clock starts over")
+{
+    FakeClock clock;
+    core::DataStore store(clock.fn());
+    store.put("a", 1.0, Origin::Host, 5000);
+    clock.ms += 6000;
+    CHECK_FALSE(store.number("a"));
+    clock.ms -= 6000; // 49.7 days later
+    CHECK_FALSE(store.number("a"));
+    store.put("a", 2.0, Origin::Push, 5000);
+    CHECK(store.number("a") == 2.0);
+}
+
+TEST_CASE("mask: the golden examples, as on the host")
+{
+    std::ifstream f(std::string(PROTOCOL_EXAMPLES) + "/mask.ndjson");
+    REQUIRE(f.good());
+    int n = 0;
+    for (std::string line; std::getline(f, line); n++) {
+        CAPTURE(line);
+        JsonDocument c;
+        REQUIRE(deserializeJson(c, line) == DeserializationError::Ok);
+        if (!c["mask"].isNull()) {
+            JsonDocument out;
+            core::mask_json(c["mask"], out.to<JsonVariant>());
+            CHECK(out.as<JsonVariantConst>() == c["out"].as<JsonVariantConst>());
+            continue;
+        }
+        std::string next, prev;
+        serializeJson(c["next"], next);
+        serializeJson(c["prev"], prev);
+        const auto err = core::restore_sources(next, prev);
+        CHECK(err.has_value() == (c["err"] | false));
+        if (!err) {
+            JsonDocument out;
+            deserializeJson(out, next);
+            CHECK(out.as<JsonVariantConst>() == c["out"].as<JsonVariantConst>());
+        }
+    }
+    CHECK(n == 9);
+}
+
+TEST_CASE("Settings: tokens in the sources are masked for editors and stay when they come back")
+{
+    core::MemoryStorage storage;
+    core::Settings s(storage);
+    const char *stored = R"([{"sid":"a","src":"http","p":{"url":"https://a.example","headers":{"PRIVATE-TOKEN":"T"}}}])";
+    REQUIRE_FALSE(s.set("sources", stored));
+    JsonDocument doc;
+    core::settings_values(doc.to<JsonObject>(), s, "sources");
+    std::string shown;
+    serializeJson(doc["sources"], shown);
+    CHECK(shown.find("\"T\"") == std::string::npos);
+    CHECK(shown.find("***") != std::string::npos);
+    CHECK_FALSE(s.set("sources", shown));
+    CHECK(s.get("sources") == stored);
+    // Not to another server, and nothing else of that call is stored.
+    CHECK(s.set_many({{"units.temp", "F"},
+                      {"sources", R"([{"sid":"a","src":"http","p":{"url":"https://evil.example","headers":{"PRIVATE-TOKEN":"***"}}}])"}}));
+    CHECK(s.get("sources") == stored);
+    CHECK(s.get("units.temp") == "C");
+}
+
+TEST_CASE("Settings: a failed save is an error and changes nothing")
+{
+    struct : core::MemoryStorage {
+        bool full = false;
+        bool save(std::string_view b) override { return !full && core::MemoryStorage::save(b); }
+    } storage;
+    core::Settings s(storage);
+    CHECK_FALSE(s.set("units.temp", "F"));
+    storage.full = true;
+    CHECK(s.set("units.temp", "C"));
+    CHECK(s.reset("units.temp"));
+    CHECK(s.get("units.temp") == "F");
+}
+
+TEST_CASE("Settings: the name can't be empty, and one stored empty is the default again")
+{
+    core::MemoryStorage storage;
+    storage.save("dev=\nunits.temp=F\n");
+    core::Settings s(storage);
+    CHECK(s.get("dev") == "buddy");
+    CHECK(s.get("units.temp") == "F");
+    CHECK(s.set("dev", "") == "dev must not be empty");
 }

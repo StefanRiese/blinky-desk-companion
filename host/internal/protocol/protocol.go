@@ -113,25 +113,25 @@ type Time struct {
 	Epoch int64  `json:"epoch"`
 }
 
-// WeatherNow is the current weather block.
+// WeatherNow is the current weather block. Values the weather service left out are missing.
 type WeatherNow struct {
-	Temp  float64 `json:"temp"`
-	Feels float64 `json:"feels"`
-	Hum   float64 `json:"hum"`
-	Code  int     `json:"code"`
-	Wind  float64 `json:"wind"`
-	IsDay int     `json:"is_day"`
+	Temp  float64  `json:"temp"`
+	Feels *float64 `json:"feels,omitempty"`
+	Hum   *float64 `json:"hum,omitempty"`
+	Code  int      `json:"code"`
+	Wind  *float64 `json:"wind,omitempty"`
+	IsDay int      `json:"is_day"`
 }
 
-// WeatherDay is one forecast day.
+// WeatherDay is one forecast day. Values the weather service left out are missing.
 type WeatherDay struct {
-	D       string  `json:"d"`
-	Min     float64 `json:"min"`
-	Max     float64 `json:"max"`
-	Code    int     `json:"code"`
-	Pop     int     `json:"pop"`
-	Sunrise string  `json:"sunrise"`
-	Sunset  string  `json:"sunset"`
+	D       string   `json:"d"`
+	Min     *float64 `json:"min,omitempty"`
+	Max     *float64 `json:"max,omitempty"`
+	Code    *int     `json:"code,omitempty"`
+	Pop     *int     `json:"pop,omitempty"`
+	Sunrise string   `json:"sunrise,omitempty"`
+	Sunset  string   `json:"sunset,omitempty"`
 }
 
 // Weather is the weather message (WMO codes, °C, km/h, mm).
@@ -197,15 +197,19 @@ type OTABegin struct {
 // OTABlock is the largest data block of an OTA message.
 const OTABlock = 1024
 
-// Config sets or reads device settings. Values is the device's reply to get. SchemaFrom
-// asks for the settings schema from that index; the reply has Schema and, while more
-// entries follow, Next.
+// Config sets or reads device settings. Values is the device's reply to get. When they don't
+// fit one line, the reply has Next: ask again with it as From. TooLong names settings that
+// are too long for a line. SchemaFrom asks for the settings schema from that index; the
+// reply has Schema and, while more entries follow, Next. With Set and Get, the device sets
+// first and answers with the values.
 type Config struct {
 	T          string         `json:"t"`
 	ID         *int           `json:"id,omitempty"`
 	Set        map[string]any `json:"set,omitempty"`
 	Get        []string       `json:"get,omitempty"`
+	From       int            `json:"from,omitempty"`
 	Values     map[string]any `json:"values,omitempty"`
+	TooLong    []string       `json:"too_long,omitempty"`
 	SchemaFrom *int           `json:"schema_from,omitempty"`
 	Schema     []Setting      `json:"schema,omitempty"`
 	Next       int            `json:"next,omitempty"`

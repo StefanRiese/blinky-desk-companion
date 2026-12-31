@@ -71,7 +71,7 @@ type alarmState struct {
 	ringIdx     int
 	ringAt      string    // time of the ringing alarm, kept even if the list changes
 	snoozeUntil time.Time // zero when not snoozed
-	lastFired   string    // "YYYY-MM-DD HH:MM #i", so an alarm fires once per minute
+	lastFired   string    // "YYYY-MM-DD HH:MM": one ringing per minute, also with two alarms at that time
 }
 
 // AlarmView is the alarm state for the web UI.
@@ -215,9 +215,9 @@ func (d *Device) alarmTickLocked(now time.Time) []protocol.Event {
 		return ring(d.al.ringIdx, "ringing")
 	}
 	local := d.localTimeLocked(now)
+	key := local.Format("2006-01-02 15:04")
 	for i, a := range list {
 		h, m := a.hm()
-		key := fmt.Sprintf("%s #%d", local.Format("2006-01-02 15:04"), i)
 		if a.On && local.Hour() == h && local.Minute() == m && a.onDay(local.Weekday()) && d.al.lastFired != key {
 			d.al.lastFired = key
 			return ring(i, "ringing")

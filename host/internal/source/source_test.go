@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/StefanRiese/blinky-desk-companion/host/internal/fetch"
@@ -88,7 +89,7 @@ func TestWeatherSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := res.Weather
-	if m.Now.Temp != 11.5 || m.Now.Code != 61 || len(m.Days) != 2 || m.Days[0].Sunrise != "07:12" || m.Days[1].Pop != 0 || len(m.RainNext2h) != 2 {
+	if m.Now.Temp != 11.5 || m.Now.Code != 61 || len(m.Days) != 2 || m.Days[0].Sunrise != "07:12" || m.Days[1].Pop != nil || len(m.RainNext2h) != 2 {
 		t.Fatalf("unexpected weather %+v", m)
 	}
 }
@@ -143,5 +144,71 @@ func TestGeoSource(t *testing.T) {
 	answer = `{"ip":"10.0.0.1","bogon":true}`
 	if _, err := g.Fetch(context.Background(), nil); err == nil {
 		t.Fatal("answer without loc accepted")
+	}
+}
+
+func TestTimeIsNeverCached(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewRegistryWith(Time{})
+		a, _ := r.Fetch(t.Context(), "time", nil)
+		time.Sleep(3 * time.Second)
+		b, _ := r.Fetch(t.Context(), "time", nil)
+		if b.Time.Epoch-a.Time.Epoch != 3 {
+			t.Errorf("3 s later the time is %d s later", b.Time.Epoch-a.Time.Epoch)
+		}
+	})
+}
+
+// A limited fetch must not see what an unlimited one got.
+func TestLimitedHasItsOwnCache(t *testing.T) {
+	c := &countSrc{}
+	r := NewRegistryWith(c)
+	r.Fetch(context.Background(), "count", nil)
+	r.Fetch(fetch.Limited(context.Background()), "count", nil)
+	if c.n.Load() != 2 {
+		t.Errorf("%d fetches, want 2", c.n.Load())
+	}
+}
+
+func TestMissingValues(t *testing.T) {
+	body := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+	defer srv.Close()
+	w := &Weather{Client: client(t), BaseURL: srv.URL}
+	at := json.RawMessage(`{"lat":51.2,"lon":6.8}`)
+	for _, body = range []string{`{}`, `{"current":{"temperature_2m":null,"weather_code":1}}`, `{"current":{"temperature_2m":5}}`} {
+		if _, err := w.Fetch(context.Background(), at); err == nil {
+			t.Errorf("%s: no error", body)
+		}
+	}
+	body = `{"current":{"temperature_2m":5,"weather_code":1},"daily":{"time":["2026-10-25"],"temperature_2m_min":[null],"temperature_2m_max":[9]}}`
+	res, err := w.Fetch(context.Background(), at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := json.Marshal(res.Weather)
+	for _, k := range []string{`"hum"`, `"wind"`, `"min"`, `"pop"`} {
+		if strings.Contains(string(got), k) {
+			t.Errorf("%s made up: %s", k, got)
+		}
+	}
+	if res.Weather.Now.IsDay != 1 || *res.Weather.Days[0].Max != 9 {
+		t.Errorf("weather %s", got)
+	}
+	body = `{"current":{"pm10":5}}`
+	if _, err := (&AQI{Client: client(t), BaseURL: srv.URL}).Fetch(context.Background(), at); err == nil {
+		t.Error("air quality without an index: no error")
+	}
+}
+
+func TestCutKeepsCharacters(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		n    int
+		want string
+	}{{"Düssel", 2, "D"}, {"Düssel", 3, "Dü"}, {"ab", 5, "ab"}, {"€", 2, ""}} {
+		if got := cut(c.s, c.n); got != c.want {
+			t.Errorf("cut(%q, %d) = %q, want %q", c.s, c.n, got, c.want)
+		}
 	}
 }
